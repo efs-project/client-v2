@@ -14,6 +14,7 @@ import {
   externalReviewProblem,
   gatewayOrigins,
   readBackThrough,
+  runGatewayOrigins,
   runSeed,
   SeedStop,
 } from './engine.ts';
@@ -237,8 +238,8 @@ describe('IPFS gateways are https origins only', () => {
     ])
       expect(() => gatewayOrigins([g]), g).toThrow(SeedStop);
   });
-  // seed.ts hands --ipfs-gateway to runSeed, which checks it here (with no checkGateways: only the
-  // local dev launcher passes its own). The dev launcher takes http on loopback; the seed doesn't.
+  // seed.ts hands --ipfs-gateway to runSeed with no opt-in, so it is checked here: https only.
+  // The dev launcher takes http on loopback; the seed doesn't (PM 2026-12-20).
   it('refuses http even on this computer: seed.ts --ipfs-gateway stays https only (PM 2026-12-20)', () => {
     for (const g of [
       'http://127.0.0.1:8080',
@@ -247,16 +248,170 @@ describe('IPFS gateways are https origins only', () => {
     ])
       expect(() => gatewayOrigins([g]), g).toThrow(/must be an https origin only/);
   });
-  it('runSeed refuses it before anything is read, and seed.ts never gives its own check', async () => {
-    // Refused at the run's first check, before the chain is touched: no RPC or curator is needed.
-    await expect(
-      runSeed({ ipfsGateways: ['http://127.0.0.1:8080'] } as unknown as Parameters<
-        typeof runSeed
-      >[0]),
-    ).rejects.toThrow(/must be an https origin only/);
-    const cli = readFileSync(new URL('./seed.ts', import.meta.url), 'utf8');
-    expect(cli).toMatch(/ipfsGateways: values\['ipfs-gateway'\]/);
-    expect(cli).not.toMatch(/checkGateways/);
+});
+
+// cd62e6f6's gatewayOrigins, verbatim: the https-only rule (every run without the dev opt-in)
+// keeps its outputs and its words.
+function gatewayOriginsAtCd62e6f6(list: readonly string[]): string[] {
+  return list.map((g) => {
+    let u: URL;
+    try {
+      u = new URL(g);
+    } catch {
+      throw new SeedStop(`the IPFS gateway "${g}" is not a URL. Nothing was sent.`);
+    }
+    if (
+      u.protocol !== 'https:' ||
+      u.username ||
+      u.password ||
+      (u.pathname !== '/' && u.pathname !== '') ||
+      u.search ||
+      u.hash ||
+      /[?#]/.test(g)
+    )
+      throw new SeedStop(
+        `the IPFS gateway "${u.origin}" must be an https origin only (https://host, no path: the SDK adds /ipfs/<cid>). Nothing was sent.`,
+      );
+    return u.origin;
+  });
+}
+const outcome = (f: () => string[]) => {
+  try {
+    return { origins: f() };
+  } catch (e) {
+    return { stop: e instanceof SeedStop, message: (e as Error).message };
+  }
+};
+
+describe('which IPFS gateways a run reads through (runGatewayOrigins, the shared check)', () => {
+  const OLD_VECTORS = [
+    'https://gateway.example',
+    'https://b.example:8443/',
+    'http://gateway.example',
+    'https://gateway.example/ipfs',
+    'https://u:p@gateway.example',
+    'https://gateway.example/?x=1',
+    'gateway.example',
+    'http://127.0.0.1:8080',
+    'http://localhost:8080',
+    'http://kubo.localhost:8080',
+  ];
+  const LISTS = [
+    ...OLD_VECTORS.map((g) => [g]),
+    ['https://gateway.example', 'https://b.example:8443/'],
+    ['https://gateway.example', 'http://127.0.0.1:8080', 'gateway.example'],
+    [],
+  ];
+
+  it("keeps cd62e6f6's https-only outputs and words on every run without the opt-in", () => {
+    for (const list of LISTS) {
+      const old = outcome(() => gatewayOriginsAtCd62e6f6(list));
+      expect(
+        outcome(() => gatewayOrigins(list)),
+        list.join(' '),
+      ).toEqual(old);
+      for (const localChain of [undefined, false, true])
+        expect(
+          outcome(() =>
+            runGatewayOrigins({
+              ipfsGateways: list,
+              ...(localChain === undefined ? {} : { localChain }),
+            }),
+          ),
+          `${list.join(' ')} localChain ${localChain}`,
+        ).toEqual(old);
+    }
+    // The one difference: a gateway given twice is read through once.
+    expect(gatewayOrigins(['https://a.example', 'https://a.example/'])).toEqual([
+      ...new Set(gatewayOriginsAtCd62e6f6(['https://a.example', 'https://a.example/'])),
+    ]);
+  });
+
+  it('(a) a local chain without the opt-in refuses http on this computer', () => {
+    for (const g of ['http://127.0.0.1:8080', 'http://localhost:8080'])
+      expect(() => runGatewayOrigins({ ipfsGateways: [g], localChain: true }), g).toThrow(
+        /must be an https origin only/,
+      );
+  });
+
+  it('(b) the opt-in off a local chain refuses the run, http on this computer included', () => {
+    for (const localChain of [undefined, false])
+      for (const ipfsGateways of [['http://127.0.0.1:8080'], ['https://gateway.example'], []])
+        expect(
+          () =>
+            runGatewayOrigins({
+              ipfsGateways,
+              allowDevLoopbackHttp: true,
+              ...(localChain === undefined ? {} : { localChain }),
+            }),
+          `${ipfsGateways.join(' ')} localChain ${localChain}`,
+        ).toThrow(
+          /allowDevLoopbackHttp .* is only for the local dev chain \(localChain: true\), and this run is not on one.*Nothing was sent\./,
+        );
+  });
+
+  it('(c) a local chain with the opt-in takes http on this computer, and only there', () => {
+    const local = { localChain: true, allowDevLoopbackHttp: true } as const;
+    const given = [
+      'http://127.0.0.1:8080/',
+      'http://localhost:8080',
+      'https://gateway.example/',
+      'http://127.0.0.1:8080',
+    ];
+    const taken = runGatewayOrigins({ ...local, ipfsGateways: given });
+    // Exactly the given origins, normalized, in order, once each: nothing added or substituted.
+    expect(taken).toEqual([
+      'http://127.0.0.1:8080',
+      'http://localhost:8080',
+      'https://gateway.example',
+    ]);
+    expect([...new Set(given.map((g) => new URL(g).origin))]).toEqual(taken);
+    for (const g of ['http://192.168.1.2:8080', 'http://example.com'])
+      expect(() => runGatewayOrigins({ ...local, ipfsGateways: [g] }), g).toThrow(
+        /is http on another computer: http is taken only on this computer .*Nothing was sent\./,
+      );
+    expect(() =>
+      runGatewayOrigins({ ...local, ipfsGateways: ['http://127.0.0.1:8080/ipfs'] }),
+    ).toThrow(/must be an origin only/);
+  });
+
+  it('runSeed refuses each of them before anything is read or sent', async () => {
+    // No RPC, deployment or curator is given: any read would fail with other words. fetch is a
+    // spy, and so is every wallet: none is called.
+    const fetchSpy = vi.fn(async () => new Response(null, { status: 500 }));
+    vi.stubGlobal('fetch', fetchSpy);
+    const request = vi.fn();
+    try {
+      for (const [options, words] of [
+        [
+          { ipfsGateways: ['http://127.0.0.1:8080'], localChain: true },
+          /must be an https origin only/,
+        ],
+        [
+          { ipfsGateways: ['http://127.0.0.1:8080'], allowDevLoopbackHttp: true },
+          /is only for the local dev chain/,
+        ],
+        [
+          {
+            ipfsGateways: ['http://192.168.1.2:8080'],
+            allowDevLoopbackHttp: true,
+            localChain: true,
+          },
+          /is http on another computer/,
+        ],
+      ] as const)
+        await expect(
+          runSeed({
+            ...options,
+            curators: { a: { wallet: { request } }, b: { wallet: { request } } },
+          } as unknown as Parameters<typeof runSeed>[0]),
+          JSON.stringify(options),
+        ).rejects.toThrow(words);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

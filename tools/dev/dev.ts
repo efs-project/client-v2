@@ -16,8 +16,9 @@
 //   this computer (loopback), e.g. a local Kubo's http://127.0.0.1:8080. The dev network's IPFS
 //   gateways in the generated config, replacing the client's defaults (nothing to add in
 //   Settings), and where the Humanode gallery's IPFS pictures are read back before they are
-//   seeded. None: the config is as before, and those pictures are skipped, saying so
-//   (ipfs-gateways.ts). dev:status shows the list.
+//   seeded (the seed takes http here only by its local-chain opt-in, allowDevLoopbackHttp). None:
+//   the config is as before, and those pictures are skipped, saying so (ipfs-gateways.ts).
+//   dev:status shows the list.
 //   --library-cleanup (with --humanode): the library cleanup's new versions of the cards and
 //   guides, seeded over the library (tools/seed/content/humanode-library-cleanup/), then its two
 //   front pages renamed README.md to wiki.md (tools/seed/content/humanode-library-wiki/).
