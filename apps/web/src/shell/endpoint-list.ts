@@ -1,7 +1,10 @@
 // Edits an ordered endpoint list (RPCs or gateways): add, enable/disable, reorder, remove.
 // Reordering uses buttons, not drag, so it works by keyboard and touch (WCAG 2.5.7).
 // The full URL is shown only here, on the user's own device; everywhere else uses the label.
+// Each press emits one edit, by URL (endpoint-edit.ts), never a whole list: the panel applies it to
+// the list as stored when it is saved, so a second press before the first redraw loses nothing.
 
+import type { EndpointEdit } from '../platform/settings/endpoint-edit.ts';
 import {
   checkEndpoint,
   type Endpoint,
@@ -48,16 +51,8 @@ export class EfsEndpointList extends EfsElement {
     return this;
   }
 
-  #emit(next: readonly Endpoint[] | undefined): void {
-    this.dispatchEvent(new CustomEvent('efs-endpoints-change', { detail: { endpoints: next } }));
-  }
-
-  #move(index: number, delta: number): void {
-    const next = [...this.endpoints];
-    const [item] = next.splice(index, 1);
-    if (!item) return;
-    next.splice(index + delta, 0, item);
-    this.#emit(next);
+  #emit(edit: EndpointEdit): void {
+    this.dispatchEvent(new CustomEvent('efs-endpoints-change', { detail: { edit } }));
   }
 
   #add(form: HTMLFormElement): void {
@@ -78,7 +73,10 @@ export class EfsEndpointList extends EfsElement {
     }
     this.#error.set(undefined);
     form.reset();
-    this.#emit([...this.endpoints, { url: check.url, enabled: true, ...(label ? { label } : {}) }]);
+    this.#emit({
+      kind: 'add',
+      endpoint: { url: check.url, enabled: true, ...(label ? { label } : {}) },
+    });
   }
 
   override render() {
@@ -104,13 +102,11 @@ export class EfsEndpointList extends EfsElement {
                       ?checked=${endpoint.enabled}
                       ?disabled=${this.disabled}
                       @change=${(event: Event) =>
-                        this.#emit(
-                          list.map((e, j) =>
-                            j === i
-                              ? { ...e, enabled: (event.target as HTMLInputElement).checked }
-                              : e,
-                          ),
-                        )}
+                        this.#emit({
+                          kind: 'enable',
+                          url: endpoint.url,
+                          enabled: (event.target as HTMLInputElement).checked,
+                        })}
                       >${t('settings.endpoint.use')}<span class="wa-visually-hidden" translate="no">
                         ${name}</span
                       ></wa-switch
@@ -119,14 +115,14 @@ export class EfsEndpointList extends EfsElement {
                       size="s"
                       appearance="plain"
                       ?disabled=${this.disabled || i === 0}
-                      @click=${() => this.#move(i, -1)}
+                      @click=${() => this.#emit({ kind: 'move', url: endpoint.url, delta: -1 })}
                       >${appIcon('arrow-up', t('settings.endpoint.moveUp', { name: labelText(name) }))}</wa-button
                     >
                     <wa-button
                       size="s"
                       appearance="plain"
                       ?disabled=${this.disabled || i === list.length - 1}
-                      @click=${() => this.#move(i, 1)}
+                      @click=${() => this.#emit({ kind: 'move', url: endpoint.url, delta: 1 })}
                       >${appIcon('arrow-down', t('settings.endpoint.moveDown', { name: labelText(name) }))}</wa-button
                     >
                     <wa-button
@@ -134,7 +130,7 @@ export class EfsEndpointList extends EfsElement {
                       appearance="plain"
                       variant="danger"
                       ?disabled=${this.disabled}
-                      @click=${() => this.#emit(list.filter((_, j) => j !== i))}
+                      @click=${() => this.#emit({ kind: 'remove', url: endpoint.url })}
                       >${appIcon('trash', t('settings.endpoint.remove', { name: labelText(name) }))}</wa-button
                     >
                   </div>
@@ -161,7 +157,7 @@ export class EfsEndpointList extends EfsElement {
           ${
             this.customized
               ? html`<wa-button size="s" appearance="outlined" ?disabled=${this.disabled}
-                  @click=${() => this.#emit(undefined)}>${t('settings.endpoint.reset')}</wa-button>`
+                  @click=${() => this.#emit({ kind: 'reset' })}>${t('settings.endpoint.reset')}</wa-button>`
               : nothing
           }
         </div>
