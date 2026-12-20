@@ -43,7 +43,7 @@
 //               (IPFS_RECIPE, ipfsCidOf: one raw block up to 1 MiB, a UnixFS tree above),
 //               checked here with no IPFS node and no network. The engine reads the address back
 //               through a gateway and compares size and sha256 again before it publishes
-//               (always: there is no way to skip it). Only PNG, JPEG and WebP (each with its
+//               (always: there is no way to skip it). Only PNG, JPEG, WebP and PDF (each with its
 //               signature) and Markdown and HTML (exact UTF-8, no placeholder:
 //               externalTextProblem), of any size: one larger than a reader reads by default
 //               (READER_DEFAULT_MAX_BYTES) is taken with a warning (Seed.warnings)
@@ -118,11 +118,15 @@ const SIGNATURES: Readonly<
     ],
     name: 'WebP',
   },
+  // "%PDF-" at byte 0: exactly the client's isPdf (apps/web/src/apps/files/preview-model.ts), the
+  // test classifyContent applies before it shows bytes as a PDF. external.test.ts fails if the two
+  // drift.
+  'application/pdf': { bytes: [0x25, 0x50, 0x44, 0x46, 0x2d], name: 'PDF' },
 };
 
 /**
- * The media types an external (IPFS) step may name: pictures, checked by their signature, and
- * Markdown and HTML, checked as exact UTF-8 text (externalTextProblem).
+ * The media types an external (IPFS) step may name: pictures and PDFs, checked by their signature,
+ * and Markdown and HTML, checked as exact UTF-8 text (externalTextProblem).
  */
 export const EXTERNAL_TYPES: readonly string[] = [
   'image/png',
@@ -130,6 +134,7 @@ export const EXTERNAL_TYPES: readonly string[] = [
   'image/webp',
   MARKDOWN,
   HTML,
+  'application/pdf',
 ];
 
 /** The external types that are text: checked by externalTextProblem, not by a signature. */

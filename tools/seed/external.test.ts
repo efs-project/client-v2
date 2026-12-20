@@ -8,6 +8,7 @@ import { dirname } from 'node:path';
 import { createEfs } from '@efs/sdk';
 import { checkRetrieval } from '@efs/sdk/files';
 import { describe, expect, it, vi } from 'vitest';
+import { classifyContent, isPdf } from '../../apps/web/src/apps/files/preview-model.ts';
 import { ipfsCidOf, parseSeed, READER_DEFAULT_MAX_BYTES, rawCidOf, type Step } from './content.ts';
 import {
   checkExternals,
@@ -335,6 +336,145 @@ describe('a poll over an external choice is sent only after that file is read ba
     await expect(checkExternals(withPoll.steps, [GATEWAY], readBack)).rejects.toThrow(
       /2 of 2 external step\(s\).*Nothing was sent\./,
     );
+  });
+});
+
+// A PDF on IPFS (PM 2026-12-20): the seed takes application/pdf by the one test the client applies
+// before it shows bytes as a PDF (preview-model.ts isPdf, inside classifyContent): "%PDF-" at byte
+// 0. Binary, so never checked as text; the CID by the same recipe as every external file.
+describe('a PDF on IPFS: taken by the signature the client reads it by (PM 2026-12-20)', () => {
+  const ascii = (s: string) => new TextEncoder().encode(s);
+  const pdf = new Uint8Array([...ascii('%PDF-1.7\n%'), 0xe2, 0xe3, 0xcf, 0xd3, 0x0a, 0x00, 0xff]);
+  const pdfStep = (b: Uint8Array, locator = `ipfs://${ipfsCidOf(b)}`) => ({
+    id: 'doc',
+    by: 'a',
+    do: 'external',
+    in: 'g',
+    name: 'doc.pdf',
+    mediaType: 'application/pdf',
+    file: 'doc.pdf',
+    locator,
+  });
+  const load = (b: Uint8Array, locator?: string, readerMaxBytes?: number) =>
+    parseSeed(
+      {
+        schema: 'efs-seed/1',
+        curators: { a: { name: 'One' }, b: { name: 'Two' } },
+        steps: [{ id: 'g', by: 'a', do: 'folder', name: 'G' }, pdfStep(b, locator)],
+      },
+      () => Buffer.from(b).toString('base64'),
+      {},
+      readerMaxBytes === undefined ? {} : { readerMaxBytes },
+    );
+  const taken = (b: Uint8Array) => {
+    try {
+      load(b);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it('is taken with %PDF- at byte 0: its record is the whole file, its length and sha256', () => {
+    const s = load(pdf);
+    expect(s.steps[1]).toMatchObject({
+      do: 'external',
+      mediaType: 'application/pdf',
+      locator: `ipfs://${rawCidOf(createHash('sha256').update(pdf).digest())}`,
+      length: pdf.length,
+      sha256: `0x${createHash('sha256').update(pdf).digest('hex')}`,
+    });
+    expect([...(s.external.get('doc') ?? [])]).toEqual([...pdf]);
+    expect(s.warnings).toEqual([]);
+  });
+
+  it('is refused without it, in the words every signature type uses', () => {
+    for (const bad of [
+      ascii(' %PDF-1.7'),
+      ascii('%PDF'),
+      ascii('%pdf-1.7'),
+      ascii('%PDF+1.7'),
+      new Uint8Array([0xef, 0xbb, 0xbf, ...ascii('%PDF-1.7')]),
+      new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2]),
+      new Uint8Array(0),
+    ])
+      expect(() => load(bad), JSON.stringify([...bad])).toThrow(
+        /step doc \(doc\.pdf\): not a PDF \(no PDF signature\)/,
+      );
+  });
+
+  it('is binary, not text: bytes that are not UTF-8 are taken, a placeholder is only bytes', () => {
+    expect(() => new TextDecoder('utf-8', { fatal: true }).decode(pdf)).toThrow();
+    expect(taken(pdf)).toBe(true);
+    expect(taken(ascii('%PDF-1.7 {{a}}'))).toBe(true);
+  });
+
+  it("refuses a CID that isn't these bytes, as for any external file", () => {
+    expect(() => load(pdf, `ipfs://${ipfsCidOf(ascii('%PDF-1.7 other'))}`)).toThrow(
+      /step doc \(doc\.pdf\): the CID is not these bytes \(their raw CID is bafkrei/,
+    );
+    const big = new Uint8Array(1024 * 1024 + 1);
+    big.set(ascii('%PDF-1.4\n'));
+    expect(load(big).steps[1]).toMatchObject({ locator: `ipfs://${ipfsCidOf(big)}` });
+    expect(() => load(big, `ipfs://${ipfsCidOf(big, { chunkSize: 256 * 1024 })}`)).toThrow(
+      /the CID is not these bytes as this seed adds them \(efs-seed-unixfs\/1/,
+    );
+  });
+
+  it('warns past what a reader reads of one file by default, as any external file', () => {
+    expect(load(pdf, undefined, pdf.length - 1).warnings).toEqual([
+      expect.stringMatching(
+        new RegExp(
+          `^step doc \\(doc\\.pdf\\): ${pdf.length} bytes, over the ${pdf.length - 1} bytes`,
+        ),
+      ),
+    ]);
+  });
+
+  it('reads back through the SDK like any external file', async () => {
+    const s = load(pdf);
+    const at = (s.steps[1] as Extract<Step, { do: 'external' }>).locator.replace('ipfs://', '');
+    const fetch = vi.fn(async (url: string | URL) => {
+      expect(String(url)).toBe(`${GATEWAY}/ipfs/${at}`);
+      return new Response(pdf);
+    });
+    const efs = createEfs({
+      rpcs: ['https://rpc.example.net/'],
+      deployment,
+      gateways: { ipfs: [GATEWAY], allowSchemes: ['ipfs'], timeoutMs: 1000 },
+      fetch: fetch as never,
+    });
+    await expect(
+      checkExternals(s.steps, [GATEWAY], readBackThrough(checkRetrieval as never, efs)),
+    ).resolves.toBeUndefined();
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it('takes exactly the bytes the client shows as a PDF (isPdf, classifyContent): fails if they drift', () => {
+    const vectors = [
+      pdf,
+      ascii('%PDF-'),
+      ascii('%PDF-2.0'),
+      ascii('%PDF'),
+      ascii('%PDF_'),
+      ascii('%pdf-'),
+      ascii('x%PDF-'),
+      ascii('\n%PDF-1.7'),
+      new Uint8Array(0),
+      new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      // Each byte of the signature, one off.
+      ...[0, 1, 2, 3, 4].map((i) => {
+        const b = ascii('%PDF-1.7');
+        b[i] = (b[i] as number) ^ 1;
+        return b;
+      }),
+    ];
+    for (const b of vectors) {
+      const client = classifyContent(b, 'application/pdf').kind === 'pdf';
+      expect(isPdf(b), JSON.stringify([...b])).toBe(client);
+      expect(taken(b), JSON.stringify([...b])).toBe(client);
+    }
+    expect(vectors.filter(taken)).toHaveLength(3);
   });
 });
 

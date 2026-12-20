@@ -111,6 +111,8 @@ interface Entry {
   readonly contentType?: string;
   readonly license?: string;
   readonly author?: string;
+  /** A work with more than one author: named in SOURCES.md, joined by commas. */
+  readonly authors?: readonly string[];
   readonly source?: string;
   readonly redistributionStatus?: string;
   /** The entry's about-card (another entry's path): it goes only where the entry goes. */
@@ -247,6 +249,9 @@ export function withNotice(html: Uint8Array, licence: string): Uint8Array<ArrayB
   return out;
 }
 
+/** An entry's author as SOURCES.md names it: `author`, else its `authors` joined, else none. */
+const authorOf = (f: Entry): string => f.author ?? f.authors?.join(', ') ?? '';
+
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest();
 const hex = (b: Uint8Array) => sha(b).toString('hex');
 const cidOf = (b: Uint8Array) => ipfsCidOf(b);
@@ -375,7 +380,7 @@ function buildPack(
         from,
         sourceSha256: hex(bytes),
         license: f.license ?? m.defaults?.license ?? 'NOASSERTION',
-        author: f.author ?? '',
+        author: authorOf(f),
         source: f.source ?? '',
         change: 'verbatim',
       });
@@ -552,7 +557,7 @@ function buildPack(
         from,
         sourceSha256: hex(raw),
         license,
-        author: existsSync(override) ? 'EFS contributors' : (f.author ?? ''),
+        author: existsSync(override) ? 'EFS contributors' : authorOf(f),
         source: f.source ?? '',
         change: published === name ? change : `${change}; published as ${published}`,
       });
