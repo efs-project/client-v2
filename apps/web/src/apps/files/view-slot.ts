@@ -24,8 +24,11 @@ export interface ViewSlot {
    * (Files, which writes no `;view`, included). Until they go elsewhere.
    */
   readonly inData: ReadonlySignal<boolean>;
-  /** Chooses a View: a new history entry with it in the address (the root, which has no slot: here). */
-  setView(view: DataViewSpec): void;
+  /**
+   * Chooses a View: a new history entry with it in the address (the root, which has no slot:
+   * here). False when the address won't follow: not a place, or the View it has already.
+   */
+  setView(view: DataViewSpec): boolean;
 }
 
 function sameLocation(a: AppLocation, b: AppLocation): boolean {
@@ -97,15 +100,16 @@ export function viewSlot(
     inData,
     setView: (next) => {
       const l = host.location.get();
-      if (l.kind !== 'realm') return;
+      if (l.kind !== 'realm') return false;
       if (l.link === '') {
         atRoot.set(next);
-        return;
+        return true;
       }
       const to = withView(l.link, viewInAddress(next, views));
-      if (to === l.link) return;
+      if (to === l.link) return false;
       chosen.set(to);
       host.openLink(to);
+      return true;
     },
   };
 }
