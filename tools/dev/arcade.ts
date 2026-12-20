@@ -23,6 +23,7 @@ import { memoryProgress } from '../seed/progress.ts';
 import { anvilWallet, rpcTo } from './demo.ts';
 import {
   chooseExternals,
+  devGatewayOrigins,
   markdownOnLedgerWithoutGateway,
   runLeavingOutExternals,
   wholeShelves,
@@ -271,7 +272,10 @@ export async function seedPack(
       rpcUrl: chain.rpcUrl,
       deployment: chain.deployment,
       seed: s,
-      ...(ipfs.gateways.length ? { ipfsGateways: ipfs.gateways } : {}),
+      // Checked as the launcher checked them (http on loopback too), not by the seed's https rule.
+      ...(ipfs.gateways.length
+        ? { ipfsGateways: ipfs.gateways, checkGateways: devGatewayOrigins }
+        : {}),
       curators: { a: curator(EDITOR_A), b: curator(EDITOR_B) },
       progress,
       localChain: true,

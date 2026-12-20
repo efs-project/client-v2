@@ -166,6 +166,12 @@ export interface RunOptions {
    * anything is sent.
    */
   readonly ipfsGateways?: readonly string[];
+  /**
+   * How `ipfsGateways` is checked and made origins: gatewayOrigins (https only, the seed's rule)
+   * unless given. Only the local dev launcher gives its own (tools/dev/ipfs-gateways.ts
+   * devGatewayOrigins: http on loopback too, the client's rule); seed.ts never does (PM 2026-12-20).
+   */
+  readonly checkGateways?: (given: readonly string[]) => string[];
 }
 
 type ExternalStep = Extract<Step, { do: 'external' }>;
@@ -421,7 +427,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
   ]);
   type FileRef = import('@efs/sdk/files').FileRef;
   type ParentRef = import('@efs/sdk/files').ParentRef;
-  const ipfs = gatewayOrigins(o.ipfsGateways ?? []);
+  const ipfs = (o.checkGateways ?? gatewayOrigins)(o.ipfsGateways ?? []);
   // Given gateways, ipfs:// is the one scheme the seed's reads may fetch, through those only.
   const efs = createEfs({
     rpcs: [o.rpcUrl],

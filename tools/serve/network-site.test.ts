@@ -232,6 +232,35 @@ describe('network site', () => {
     );
   });
 
+  // The dev launcher takes an http gateway on this computer (tools/dev/ipfs-gateways.ts); a public
+  // build never gets one: site:bake and serve:network take no gateway, and write no gateway list.
+  it('takes no gateway (site:bake and serve:network): a public build has only the https defaults', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'efs-gateways-'));
+    const deployment = join(dir, 'efs-deployment.json');
+    writeFileSync(deployment, JSON.stringify({ chainId: 11155111, ledger: LEDGER }));
+    const base = ['--network', 'sepolia', '--deployment', deployment];
+    // The bake's options (bake-site.ts main: SITE_ARGS with --dist, --out, --sums) and serve's.
+    const bake = { ...SITE_ARGS, dist: { type: 'string' }, out: { type: 'string' } } as const;
+    for (const options of [SITE_ARGS, bake])
+      for (const flag of ['--ipfs-gateway', '--ipfs-gateways', '--gateway'])
+        expect(() =>
+          parseArgs({ args: [...base, flag, 'http://127.0.0.1:8080'], options }),
+        ).toThrow(/Unknown option/);
+    const { values } = parseArgs({ args: [...base, '--out', join(dir, 'site')], options: bake });
+    const config = JSON.parse(siteFilesFromArgs(values).files.get('efs.config.json') ?? '');
+    for (const key of ['ipfsGateways', 'arweaveGateways', 'swarmGateways'])
+      expect(config.networks[0]).not.toHaveProperty(key);
+    const read = readConfig(config);
+    if (read.status !== 'OK') throw new Error(read.status);
+    const network = read.config.networks[0];
+    if (!network) throw new Error('no network');
+    const urls = [network.ipfsGateways, network.arweaveGateways, network.swarmGateways]
+      .flat()
+      .map((g) => g.url);
+    expect(urls.length).toBeGreaterThan(0);
+    for (const url of urls) expect(new URL(url).protocol, url).toBe('https:');
+  });
+
   it("refuses every value the client's reader refuses, with the client's own reason (PM 2026-12-10)", () => {
     const doc = { chainId: 11155111, ledger: LEDGER };
     const good = siteFiles(sepolia(doc));
