@@ -273,17 +273,13 @@ interface PanelRead {
 const SHOWN_IN_PANEL = new Map<string, number>();
 
 /**
- * The deployment each opened poll was read through (deploymentKey of the SDK its read used), set
- * as #read and #reread land. A Vote or Take-back button is stamped with this, never with the SDK
- * the element holds at the redraw: a poll read through one deployment is never pressed as
- * another's. A poll shown with none here (the send's last check, which this doesn't touch) takes
- * the one the poll before it was read through, only while the SDK in hand is still of that one
- * (#settle); else a press on it asks for a refresh.
+ * The deployment each shown read was made through: deploymentKey of the SDK #fetch was passed,
+ * kept by the view #fetch made (never by its poll object, which an SDK may hand back again). A
+ * Vote or Take-back button is stamped with this, never with the SDK the element holds at the
+ * redraw: a read through one deployment is never pressed as another's. A view with none here has
+ * an unknown origin: a press on it asks for a refresh.
  */
-const READ_THROUGH = new WeakMap<OpenedPoll, string | undefined>();
-const readThrough = (view: PollView, efs: Efs): void => {
-  if (view.phase === 'shown') READ_THROUGH.set(view.poll, deploymentKey(efs.deployment));
-};
+const READ_THROUGH = new WeakMap<PollView, string | undefined>();
 
 export class EfsFilesPoll extends EfsElement {
   static override properties = {
@@ -640,13 +636,15 @@ export class EfsFilesPoll extends EfsElement {
       ...(elsewhere ? { count: elsewhere.reader } : {}),
     });
     // The blocks the open pinned ride along unshown: a send rests on them (pinnedCount, placeAndOpen).
-    return {
+    const shown: PollView = {
       phase: 'shown',
       poll: open.poll,
       result,
       ...(elsewhere ? { elsewhere } : {}),
       pinned: { file: open.basis, ...(basis ? { count: basis } : {}) },
     };
+    READ_THROUGH.set(shown, deploymentKey(efs.deployment));
+    return shown;
   }
 
   /**
@@ -682,7 +680,6 @@ export class EfsFilesPoll extends EfsElement {
     try {
       const view = await this.#fetch(efs, file, run.signal);
       if (run.signal.aborted) return;
-      readThrough(view, efs);
       this.#settle(view);
     } catch (error) {
       if (run.signal.aborted) return;
@@ -729,7 +726,6 @@ export class EfsFilesPoll extends EfsElement {
     let next: PollView | undefined;
     try {
       next = await this.#fetch(efs, file, soft.signal);
-      readThrough(next, efs);
     } catch (error) {
       if (!soft.signal.aborted) console.error(error);
     } finally {
@@ -822,13 +818,6 @@ export class EfsFilesPoll extends EfsElement {
     // keeps it only for the same ballot as the one shown (nextOutcome).
     const last = this.decides !== undefined ? this.#outcome : undefined;
     const next = nextOutcome(last, view, () => void this.#read(), this.decides, previous);
-    // The send's last check read through the deployment it had in hand: the one shown before, if
-    // that is still the one in hand (READ_THROUGH).
-    if (view.phase === 'shown' && previous.phase === 'shown' && !READ_THROUGH.has(view.poll)) {
-      const before = READ_THROUGH.get(previous.poll);
-      if (before !== undefined && before === deploymentKey(this.efs?.deployment))
-        READ_THROUGH.set(view.poll, before);
-    }
     this.#stale.set(next.kept);
     if (!next.kept) this.#view.set(view);
     // The Selected item's heading reads the question through the place's shared read: a poll its
@@ -933,7 +922,7 @@ export class EfsFilesPoll extends EfsElement {
       view: current,
       voter: this.#voter(),
       deployment: deploymentKey(efs.deployment),
-      shown: READ_THROUGH.get(current.poll),
+      shown: READ_THROUGH.get(current),
     });
     if (stands !== 'carry' || from.toLowerCase() !== pressed.voter) {
       say(stands === 'carry' ? 'files.poll.pressAgain' : STANDS_SAID[stands]);
@@ -976,7 +965,7 @@ export class EfsFilesPoll extends EfsElement {
       if (
         deploymentKey(this.efs.deployment) !== pressed.deployment ||
         shown.phase !== 'shown' ||
-        READ_THROUGH.get(shown.poll) !== pressed.deployment
+        READ_THROUGH.get(shown) !== pressed.deployment
       ) {
         say('files.poll.refreshToVote');
         return;
@@ -1429,7 +1418,7 @@ export class EfsFilesPoll extends EfsElement {
             >
           </p>`
         : nothing;
-      return html`${stale}${this.#shown(v.poll, v.result, t, v.elsewhere)}`;
+      return html`${stale}${this.#shown(v.poll, v.result, t, v.elsewhere, READ_THROUGH.get(v))}`;
     }
     // One quiet line for this poll alone: the others at the place still show. The view poll's in
     // the folder's words; any other's names its file.
@@ -1552,6 +1541,8 @@ export class EfsFilesPoll extends EfsElement {
     result: Extract<PollView, { phase: 'shown' }>['result'],
     t: Translator['t'],
     elsewhere: Elsewhere | undefined,
+    /** The deployment this read was made through (READ_THROUGH): never the SDK in hand now. */
+    deployment: string | undefined,
   ) {
     const copy = gateCopy(poll.gate);
     const mark = this.#markContext(poll, elsewhere, t);
@@ -1575,8 +1566,6 @@ export class EfsFilesPoll extends EfsElement {
     const subject = this.file?.subject ?? '';
     // What a Vote or Take-back button is drawn for, kept by its handler (#plan, pressStands).
     const voter = this.#voter();
-    // The deployment this poll was read through, never the SDK in hand at this redraw.
-    const deployment = READ_THROUGH.get(poll);
     const pressOf = (choice: number | 'retract'): Pressed | undefined =>
       voter && mine
         ? pressedOn({ poll, choice, deployment, voter, previous: myChoice ?? null })

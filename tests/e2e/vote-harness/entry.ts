@@ -150,6 +150,8 @@ const harness = {
   calls: stub.calls,
   hold: stub.hold,
   release: stub.release,
+  holdOpen: stub.holdOpen,
+  releaseOpen: stub.releaseOpen,
   /** Whether each plan was made from the poll shown when it was made (the last one opened). */
   plannedFrom: () => stub.seen.planned.map((p) => p === stub.seen.opened),
   walletAsks: () => walletAsks,
@@ -181,6 +183,10 @@ const harness = {
       ...now,
       deployment: { ...now.deployment, ledger: `0x${'2e'.repeat(20)}` },
     } as never;
+  },
+  /** The element handed back the SDK it was mounted with (the first deployment). */
+  restoreDeployment() {
+    element().efs = efs as never;
   },
   /** The network in view with no definition to name (no label known). */
   unnamedNetwork() {
