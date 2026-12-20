@@ -92,8 +92,9 @@ const SHOWN = 3;
 export interface ViewNotice {
   readonly key: string;
   readonly words: string;
-  readonly icon: 'user-plus' | 'user-minus';
-  readonly undo: () => Promise<unknown>;
+  readonly icon: 'user-plus' | 'user-minus' | 'circle-info';
+  /** None for a notice that only says something (an Undo refused). */
+  readonly undo?: () => Promise<unknown>;
   readonly dismiss: () => void;
 }
 
@@ -1330,13 +1331,17 @@ export class EfsSavesBanner extends EfsElement {
           <p class="efs-save-message"><span id=${`efs-notice-${notice.key}`}>${notice.words}</span></p>
         </div>
         <div class="efs-save-actions">
-          <wa-button
-            size="s"
-            appearance="outlined"
-            class="efs-view-undo"
-            @click=${() => void notice.undo()}
-            >${t('lens.undo')}</wa-button
-          >
+          ${
+            notice.undo
+              ? html`<wa-button
+                  size="s"
+                  appearance="outlined"
+                  class="efs-view-undo"
+                  @click=${() => void notice.undo?.()}
+                  >${t('lens.undo')}</wa-button
+                >`
+              : nothing
+          }
           <wa-button
             size="s"
             appearance="plain"

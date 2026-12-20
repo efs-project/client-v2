@@ -133,6 +133,32 @@ describe('createOsState', () => {
     scope.dispose();
   });
 
+  it('a refused change writes nothing: no new revision, NOT_WRITTEN, and the queue goes on (Issue 228)', async () => {
+    const store = heldStore(memorySettingsStore());
+    const { os, scope } = setup(store);
+    const seen: number[] = [];
+    const first = os.updateSettings((s) => ({
+      ...s,
+      appearance: { ...s.appearance, mode: 'light' },
+    }));
+    const refused = os.updateSettingsOrRefuse((s) => {
+      seen.push(s.revision);
+      return undefined;
+    });
+    const after = os.updateSettingsOrRefuse((s) => {
+      seen.push(s.revision);
+      return { ...s, appearance: { ...s.appearance, mode: 'dark' } };
+    });
+    expect((await first).status).toBe('SAVED');
+    expect(await refused).toEqual({ status: 'NOT_WRITTEN' });
+    expect((await after).status).toBe('SAVED');
+    // Each change saw the save before it; the refused one made no revision.
+    expect(seen).toEqual([1, 1]);
+    expect(os.settings.get().revision).toBe(2);
+    expect((await store.load()).read).toMatchObject({ settings: { revision: 2 } });
+    scope.dispose();
+  });
+
   it('on a conflict, refuses the change and shows what is stored instead', async () => {
     const store = memorySettingsStore();
     const a = setup(store);

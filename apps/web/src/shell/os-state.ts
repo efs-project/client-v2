@@ -34,6 +34,14 @@ export interface OsState {
    * other. On CONFLICT (another tab saved) the latest settings are loaded instead.
    */
   updateSettings(change: (current: UserSettings) => UserSettings): Promise<SaveResult>;
+  /**
+   * updateSettings for a change that may be refused when it runs: `change` returning undefined
+   * writes nothing (no new revision; an unchanged record returned would still be written as one)
+   * and resolves NOT_WRITTEN. The lens edits' path (lens-edits.ts, Issue 228).
+   */
+  updateSettingsOrRefuse(
+    change: (current: UserSettings) => UserSettings | undefined,
+  ): Promise<SaveResult | { readonly status: 'NOT_WRITTEN' }>;
 }
 
 export interface OsStateInput {
@@ -90,6 +98,24 @@ export function createOsState(input: OsStateInput, scope: OwnerScope): OsState {
 
   input.store.onExternalChange(() => void enqueue(reload).catch(() => undefined), scope.signal);
 
+  const save = (
+    change: (current: UserSettings) => UserSettings | undefined,
+  ): Promise<SaveResult | { readonly status: 'NOT_WRITTEN' }> =>
+    enqueue(async () => {
+      if (settingsInfo.get().readOnly) return { status: 'READ_ONLY' } as const;
+      const next = change(settings.get());
+      if (next === undefined) return { status: 'NOT_WRITTEN' } as const;
+      const result = await input.store.save(next);
+      if (result.status === 'SAVED') {
+        settings.set(result.settings);
+        // Not on a shared gateway origin: other sites there share localStorage.
+        if (!settingsInfo.get().sharedGateway) mirrorAppearance(result.settings.appearance);
+      } else if (result.status === 'CONFLICT') {
+        await reload();
+      }
+      return result;
+    });
+
   return {
     settings,
     settingsInfo,
@@ -99,18 +125,8 @@ export function createOsState(input: OsStateInput, scope: OwnerScope): OsState {
     network,
     appearance,
     updateSettings(change) {
-      return enqueue(async (): Promise<SaveResult> => {
-        if (settingsInfo.get().readOnly) return { status: 'READ_ONLY' };
-        const result = await input.store.save(change(settings.get()));
-        if (result.status === 'SAVED') {
-          settings.set(result.settings);
-          // Not on a shared gateway origin: other sites there share localStorage.
-          if (!settingsInfo.get().sharedGateway) mirrorAppearance(result.settings.appearance);
-        } else if (result.status === 'CONFLICT') {
-          await reload();
-        }
-        return result;
-      });
+      return save(change) as Promise<SaveResult>;
     },
+    updateSettingsOrRefuse: save,
   };
 }

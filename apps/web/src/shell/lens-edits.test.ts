@@ -123,7 +123,7 @@ function tab(store: SettingsStore, settings: UserSettings, site: Site): Tab {
   };
   const own = (id = inView()?.id ?? '') => ownList(os.settings.get().network.overrides[id]?.lens);
   const edits = createLensEdits({
-    update: (change) => os.updateSettings(change),
+    update: (change) => os.updateSettingsOrRefuse(change),
     settings: () => os.settings.get(),
     scope: () => {
       const d = inView();
@@ -159,7 +159,7 @@ function siteViews(): Site {
 }
 
 describe('the five forced orders (Issue 228)', () => {
-  it.fails('1. two quick adds, the second pressed before the first is saved: both are kept', async () => {
+  it('1. two quick adds, the second pressed before the first is saved: both are kept', async () => {
     const { t } = oneTab();
     const [a, b] = await Promise.all([t.edits.add(P5), t.edits.add(P6)]);
     expect([a.status, b.status]).toEqual(['SAVED', 'SAVED']);
@@ -167,7 +167,7 @@ describe('the five forced orders (Issue 228)', () => {
     expect(t.active()).toEqual([P0, P5, P6]);
   });
 
-  it.fails('2. editor opens, a quick add is saved, then the editor saves: refused, the add kept', async () => {
+  it('2. editor opens, a quick add is saved, then the editor saves: refused, the add kept', async () => {
     const { t } = oneTab();
     const base = t.edits.base();
     if (!base) throw new Error('no base');
@@ -186,7 +186,7 @@ describe('the five forced orders (Issue 228)', () => {
     expect(t.own()).toEqual([P0, P5]);
   });
 
-  it.fails('2b. the same, with the add and the Save both still queued', async () => {
+  it('2b. the same, with the add and the Save both still queued', async () => {
     const { t } = oneTab();
     const base = t.edits.base();
     if (!base) throw new Error('no base');
@@ -195,7 +195,7 @@ describe('the five forced orders (Issue 228)', () => {
     expect(t.own()).toEqual([P0, P5]);
   });
 
-  it.fails('3. another tab reorders while the editor is open: its Save is refused', async () => {
+  it('3. another tab reorders while the editor is open: its Save is refused', async () => {
     const start = withLens([P1, P2, P3]);
     const shared = sharedStore(start);
     const a = tab(shared.handle(), start, siteViews());
@@ -216,7 +216,7 @@ describe('the five forced orders (Issue 228)', () => {
     ]);
   });
 
-  it.fails('3b. another tab reorders before an Undo: the Undo is refused, never a guessed place', async () => {
+  it('3b. another tab reorders before an Undo: the Undo is refused, never a guessed place', async () => {
     const start = withLens([P1, P2, P3]);
     const shared = sharedStore(start);
     const a = tab(shared.handle(), start, siteViews());
@@ -254,7 +254,7 @@ describe('the five forced orders (Issue 228)', () => {
     ]);
   });
 
-  it.fails('4. a network switch before Undo: the Undo is of the network it was made on', async () => {
+  it('4. a network switch before Undo: the Undo is of the network it was made on', async () => {
     const { t } = oneTab();
     const added = await t.edits.add(P5);
     if (added.status !== 'SAVED' || !added.undo) throw new Error('not added');
@@ -268,7 +268,7 @@ describe('the five forced orders (Issue 228)', () => {
     expect(t.own('testnet')).toBeUndefined();
   });
 
-  it.fails("5. first customization, Undo, then this site's view changes: the new site view is read", async () => {
+  it("5. first customization, Undo, then this site's view changes: the new site view is read", async () => {
     const { t, site } = oneTab();
     const added = await t.edits.add(P5);
     if (added.status !== 'SAVED' || !added.undo) throw new Error('not added');
@@ -282,21 +282,21 @@ describe('the five forced orders (Issue 228)', () => {
 });
 
 describe('quick changes are checked against the list as stored (Issue 228)', () => {
-  it.fails('two removes that together would empty the list: the second is refused, unwritten', async () => {
+  it('two removes that together would empty the list: the second is refused, unwritten', async () => {
     const { t } = oneTab(withLens([P0, P5]));
     const [a, b] = await Promise.all([t.edits.remove(P0), t.edits.remove(P5)]);
     expect([a.status, b.status]).toEqual(['SAVED', 'LAST']);
     expect(t.own()).toEqual([P5]);
   });
 
-  it.fails('two adds past the cap: the one that would overfill is refused, unwritten', async () => {
+  it('two adds past the cap: the one that would overfill is refused, unwritten', async () => {
     const { t } = oneTab(withLens([P0, P1, P2]));
     const [a, b] = await Promise.all([t.edits.add(P5), t.edits.add(P6)]);
     expect([a.status, b.status]).toEqual(['SAVED', 'FULL']);
     expect(t.own()).toEqual([P0, P1, P2, P5]);
   });
 
-  it.fails('an add already made by an earlier press: no write, and no Undo offered', async () => {
+  it('an add already made by an earlier press: no write, and no Undo offered', async () => {
     const { t } = oneTab();
     const [a, b] = await Promise.all([t.edits.add(P5), t.edits.add(P5)]);
     expect(a.status === 'SAVED' && a.undo !== undefined).toBe(true);
@@ -311,7 +311,7 @@ describe('quick changes are checked against the list as stored (Issue 228)', () 
     expect(t.os.settings.get().revision).toBe(revision);
   });
 
-  it.fails('an Undo after a later change on the same network is refused', async () => {
+  it('an Undo after a later change on the same network is refused', async () => {
     const { t } = oneTab();
     const added = await t.edits.add(P5);
     if (added.status !== 'SAVED' || !added.undo) throw new Error('not added');
@@ -339,7 +339,7 @@ describe("the editor's Save (Issue 228)", () => {
     expect(t.own()).toEqual([P2, P1]);
   });
 
-  it.fails('Reset over a base that moved is refused too', async () => {
+  it('Reset over a base that moved is refused too', async () => {
     const { t } = oneTab(withLens([P1, P2]));
     const base = t.edits.base();
     if (!base) throw new Error('no base');

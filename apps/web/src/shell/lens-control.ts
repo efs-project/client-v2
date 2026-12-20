@@ -22,6 +22,7 @@ import { person } from '../ui/person-element.ts';
 import { tRich } from '../ui/rich.ts';
 import { labelParts, labelText } from '../ui/visible-text.ts';
 import type { AppLensView } from './apps.ts';
+import type { EditorResult, LensBase } from './lens-edits.ts';
 import {
   ADDRESS_INPUT,
   addTo,
@@ -64,8 +65,16 @@ export interface LensControlModel {
   readonly app: ReadonlySignal<AppLensView | undefined>;
   /** On a shared IPFS path gateway: the view lasts for the tab only, as every setting there. */
   tabOnly(): boolean;
-  /** Saves the person's own list (`undefined`: back to this site's view). */
-  save(list: readonly string[] | undefined): Promise<'SAVED' | 'FAILED'>;
+  /**
+   * The view as stored (the person's own list, else this site's), for the editor to start from:
+   * never a link's Lens, nor "you" first (shell/lens-edits.ts).
+   */
+  base(): LensBase | undefined;
+  /**
+   * Saves the person's own list (`undefined`: back to this site's view) over `base`, the view the
+   * editor started from: STALE, unwritten, once the stored view is no longer that.
+   */
+  save(base: LensBase, list: readonly string[] | undefined): Promise<EditorResult>;
   /** Goes to `link` (the same place without the link's Lens). */
   openLink(link: string): void;
 }
@@ -74,6 +83,13 @@ interface Draft {
   readonly list: readonly string[];
   /** Reset was pressed and nothing changed since: saving removes the person's own list. */
   readonly reset: boolean;
+  /** The view this draft was made from: Save writes only while the stored view is still it. */
+  readonly base: LensBase | undefined;
+  /**
+   * The view as stored when a Save was refused for it (Issue 228): shown beside the draft until
+   * the person starts again from it or keeps their draft over it. Save waits meanwhile.
+   */
+  readonly stale?: LensBase;
 }
 
 /** Which control of a row to focus once it has moved. */
@@ -188,7 +204,8 @@ export class EfsLensControl extends EfsElement {
 
   /** Opens the editor on the view as it is now. */
   open(): void {
-    this.#draft.set({ list: [...(this.model.list.get() ?? [])], reset: false });
+    const base = this.model.base();
+    this.#draft.set({ list: [...(base?.ids ?? this.model.list.get() ?? [])], reset: false, base });
     this.#problem.set(undefined);
     this.#said.set('');
     this.#failed.set(false);
@@ -223,7 +240,8 @@ export class EfsLensControl extends EfsElement {
 
   /** A new draft list (a move, a remove, an add): what the add field said was about the old one. */
   #setList(list: readonly string[], said = ''): void {
-    this.#draft.set({ list, reset: false });
+    const draft = this.#draft.get();
+    this.#draft.set({ ...(draft ?? { base: undefined }), list, reset: false });
     this.#problem.set(undefined);
     this.#said.set(said);
   }
@@ -308,38 +326,93 @@ export class EfsLensControl extends EfsElement {
     const site = this.model.site.get();
     if (!site) return;
     const t = this.translator.t.bind(this.translator);
-    this.#draft.set({ list: [...site], reset: true });
+    const draft = this.#draft.get();
+    this.#draft.set({ ...(draft ?? { base: undefined }), list: [...site], reset: true });
     this.#problem.set(undefined);
     this.#said.set(t('lens.editor.resetDone'));
   }
 
   async #save(): Promise<void> {
     const draft = this.#draft.get();
-    if (!draft) return;
+    if (!draft?.base || draft.stale) return;
     this.#saving.set(true);
     this.#failed.set(false);
-    const result = await this.model.save(draft.reset ? undefined : draft.list);
+    const result = await this.model.save(draft.base, draft.reset ? undefined : draft.list);
     this.#saving.set(false);
-    if (result === 'SAVED') this.#close();
-    else this.#failed.set(true);
+    if (result.status === 'SAVED') this.#close();
+    else if (result.status === 'STALE') {
+      // Nothing written: the draft stays, beside the view as it is now. Save waits for a choice,
+      // so focus goes to the first of them (Save is disabled under it).
+      if (this.#draft.get() === draft) this.#draft.set({ ...draft, stale: result.current });
+      await this.updateComplete;
+      this.querySelector<HTMLElement>('.efs-lens-stale wa-button')?.focus();
+    } else this.#failed.set(true);
+  }
+
+  /** Starts the draft again from the view as it is now (after a refused Save). */
+  #reload(): void {
+    const draft = this.#draft.get();
+    if (!draft?.stale) return;
+    const now = draft.stale;
+    this.#draft.set({ list: [...now.ids], reset: false, base: now });
+    this.#problem.set(undefined);
+    this.#said.set('');
+  }
+
+  /** Keeps the draft over the view as it is now: the person's choice, so the next Save may write. */
+  #keep(): void {
+    const draft = this.#draft.get();
+    if (!draft?.stale) return;
+    const { stale, ...rest } = draft;
+    this.#draft.set({ ...rest, base: stale });
   }
 
   /** Whether Save would change anything (an emptied list can't be saved: everyone, unreadable). */
   #changed(draft: Draft): boolean {
+    if (!draft.base || draft.stale) return false;
     if (!draft.reset && draft.list.length === 0) return false;
     // Longer than a view holds: every place read would be refused, so it waits until shortened.
     const limits = this.#limits();
     if (!draft.reset && limits && draft.list.length > limits.cap) return false;
-    const mine = this.model.source.get() === 'yours';
-    if (draft.reset) return mine;
-    return !sameList(draft.list, this.model.list.get() ?? []);
+    if (draft.reset) return draft.base.own;
+    return !sameList(draft.list, draft.base.ids);
   }
 
   /** Whether Reset would change the draft: it isn't this site's view already. */
   #canReset(draft: Draft): boolean {
     const site = this.model.site.get();
-    if (!site || draft.reset) return false;
-    return this.model.source.get() === 'yours' || !sameList(draft.list, site);
+    if (!site || draft.reset || draft.stale) return false;
+    return draft.base?.own === true || !sameList(draft.list, site);
+  }
+
+  /** A refused Save: the view as it is now, beside the kept draft, and the two ways on. */
+  #stale(now: LensBase, t: Translator['t']) {
+    return html`<wa-callout variant="warning" size="s" class="efs-lens-stale">
+      <span slot="icon">${appIcon('triangle-exclamation')}</span>
+      <div class="wa-stack wa-gap-xs">
+        <p role="alert">${t('lens.editor.stale')}</p>
+        <p>${t(now.own ? 'lens.editor.staleNow' : 'lens.editor.staleNowSite')}</p>
+        ${
+          now.ids.length > 0
+            ? html`<ol class="efs-lens-stale-now">
+                ${now.ids.map((p) => html`<li translate="no">${labelText(this.#name(p))}</li>`)}
+              </ol>`
+            : nothing
+        }
+        <div class="wa-cluster wa-gap-xs">
+          <wa-button size="s" class="efs-lens-stale-reload" @click=${() => this.#reload()}
+            >${t('lens.editor.staleReload')}</wa-button
+          >
+          <wa-button
+            size="s"
+            appearance="outlined"
+            class="efs-lens-stale-keep"
+            @click=${() => this.#keep()}
+            >${t('lens.editor.staleKeep')}</wa-button
+          >
+        </div>
+      </div>
+    </wa-callout>`;
   }
 
   /**
@@ -582,6 +655,7 @@ export class EfsLensControl extends EfsElement {
             </div>`,
         )}
       </div>
+      ${draft.stale ? this.#stale(draft.stale, t) : nothing}
       <p class="efs-quiet efs-lens-source">${t(sourceLine)}${
         this.model.tabOnly() ? html` ${t('lens.editor.tabOnly')}` : nothing
       }</p>

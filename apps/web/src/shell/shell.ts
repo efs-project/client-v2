@@ -722,7 +722,7 @@ export class EfsShell extends EfsElement {
 
   /** Changes to the person's own view: quick Add and Remove, Undo, the editor's Save (lens-edits.ts). */
   #lensEdits: LensEdits = createLensEdits({
-    update: (change) => this.os.updateSettings(change),
+    update: (change) => this.os.updateSettingsOrRefuse(change),
     settings: () => this.os.settings.get(),
     scope: () => {
       const now = this.os.network.get();
@@ -781,12 +781,8 @@ export class EfsShell extends EfsElement {
       return slot?.status === 'ready' ? slot.mount.lensView?.get() : undefined;
     }),
     tabOnly: () => this.hosting?.shared === true,
-    save: async (list) => {
-      const base = this.#lensEdits.base();
-      if (!base) return 'FAILED';
-      const result = await this.#lensEdits.save(base, list);
-      return result.status === 'SAVED' ? 'SAVED' : 'FAILED';
-    },
+    base: () => this.#lensEdits.base(),
+    save: (base, list) => this.#lensEdits.save(base, list),
     openLink: (link) => {
       const realm = this.#realm.get();
       if (realm) this.#go(formatRealmRoute(realm, link));
@@ -812,16 +808,23 @@ export class EfsShell extends EfsElement {
   /** What the last "Add to my view" or "Remove from my view" did, with Undo (the notifications). */
   #viewNotice = state<ViewNotice | undefined>(undefined);
 
-  /** Says a view change in the notifications and to assistive tech, with its Undo. */
-  #noticeView(words: string, icon: ViewNotice['icon'], undo: () => Promise<unknown>): void {
+  /**
+   * Says a view change in the notifications and to assistive tech, with its Undo when it has one
+   * (an Undo refused because the view moved since says so the same way, with none).
+   */
+  #noticeView(words: string, icon: ViewNotice['icon'], undo?: () => Promise<unknown>): void {
     const notice: ViewNotice = {
       key: `view:${Date.now()}`,
       words,
       icon,
-      undo: async () => {
-        if (this.#viewNotice.get() === notice) this.#viewNotice.set(undefined);
-        await undo();
-      },
+      ...(undo
+        ? {
+            undo: async () => {
+              if (this.#viewNotice.get() === notice) this.#viewNotice.set(undefined);
+              await undo();
+            },
+          }
+        : {}),
       dismiss: () => {
         if (this.#viewNotice.get() === notice) this.#viewNotice.set(undefined);
       },
@@ -847,7 +850,11 @@ export class EfsShell extends EfsElement {
       if (result.status !== 'SAVED') return 'FAILED';
       const undo = result.undo;
       if (undo && words !== undefined)
-        this.#noticeView(words, icon, () => this.#lensEdits.undo(undo));
+        this.#noticeView(words, icon, async () => {
+          // Bound to the network and the list this change left: refused once either moved.
+          if ((await this.#lensEdits.undo(undo)) === 'STALE')
+            this.#noticeView(t('lens.undoStale'), 'circle-info');
+        });
       return 'SAVED';
     };
     const add: AppHost['lens']['add'] = async (principal, name) =>

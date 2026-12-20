@@ -2,11 +2,26 @@
 // view" and "Remove from my view" (with Undo), and the view editor's Save. Node-testable: it reads
 // and writes the settings record only through what OsState gives it (shell.ts builds it).
 //
-// As on main: each change builds the whole next list from the view as last read and saves it in
-// place of the stored one (Issue 228).
+// Each change is applied inside OsState's queued update, to the list as stored when it is saved,
+// never to the copy a press was drawn from (Issue 228, the shape of Issue 226):
+// - A quick Add or Remove is one principal, added to or taken from the latest list of its network
+//   (its own list, else this site's view as the session gave it at the press). Duplicates, the cap
+//   and the last-entry rule are checked there.
+// - Undo is bound to that network and the exact list the change left. It puts back exactly what
+//   was there before (no list of the person's own, for their first change: this site's view is
+//   inherited again, never a frozen copy of it), and is refused when the list has moved since.
+// - The editor's Save carries the view it opened on (LensBase): saved only while the stored view
+//   is still that, else refused, with the view as it is now, for the person to start again from or
+//   keep their draft over. Only the view counts: other settings saved meanwhile don't refuse it.
+// A refused change writes nothing (OsState.updateSettingsOrRefuse): an unchanged record would still
+// be a new revision. Across tabs, the store's own revision check still refuses a write made over a
+// record this tab hasn't read yet (CONFLICT); the next try is then checked against what it read.
+//
+// A link's own Lens and the connected account ("you" first) are never part of this: both are
+// applied by the reads, over the list kept here.
 
-import { type UserSettings, withMyLens } from '../platform/settings/model.ts';
-import { addTo, insertAt, ownList, removeFrom } from './lens-state.ts';
+import { readMyLens, type UserSettings, withMyLens } from '../platform/settings/model.ts';
+import { addTo, ownList, removeFrom, sameList } from './lens-state.ts';
 
 /** Where a view is kept: a network, and the deployment it is configured with. */
 export interface LensScope {
@@ -25,8 +40,10 @@ export interface LensBase {
 }
 
 export interface LensEditsInput {
-  /** OsState.updateSettings: each change is given the settings the save before it left. */
-  update(change: (current: UserSettings) => UserSettings): Promise<{ readonly status: string }>;
+  /** OsState.updateSettingsOrRefuse: each change gets the latest settings; undefined writes nothing. */
+  update(
+    change: (current: UserSettings) => UserSettings | undefined,
+  ): Promise<{ readonly status: string }>;
   /** The settings this tab last read (OsState.settings). */
   settings(): UserSettings;
   /** The scope of the network in view, when there is one. */
@@ -39,10 +56,13 @@ export interface LensEditsInput {
   cap(): number | undefined;
 }
 
-/** What an Undo puts back (opaque outside this module). */
-export type UndoTicket =
-  | { readonly kind: 'added'; readonly principal: string }
-  | { readonly kind: 'removed'; readonly principal: string; readonly at: number };
+/** What an Undo puts back: on `scope`, the list `before` (undefined: none of the person's own). */
+export interface UndoTicket {
+  readonly scope: LensScope;
+  /** The person's own list the change left: the Undo applies only while it is still so. */
+  readonly after: readonly string[];
+  readonly before: readonly string[] | undefined;
+}
 
 export type QuickResult =
   /** Saved, or already so. `undo` only for a change that was saved. */
@@ -69,73 +89,128 @@ export interface LensEdits {
   save(base: LensBase, next: readonly string[] | undefined): Promise<EditorResult>;
 }
 
+/** The person's own list on `network` as stored (an empty one is none: lens-state.ts ownList). */
+function storedOwn(s: UserSettings, network: string): readonly string[] | undefined {
+  return ownList(s.network.overrides[network]?.lens);
+}
+
 export function createLensEdits(input: LensEditsInput): LensEdits {
-  const stored = (s: UserSettings, network: string) => ownList(s.network.overrides[network]?.lens);
-  /** The view as last read: the person's own list, else this site's. */
-  const view = (): readonly string[] | undefined => {
-    const scope = input.scope();
-    if (!scope) return undefined;
-    return stored(input.settings(), scope.network) ?? input.inherited();
-  };
-  const write = async (list: readonly string[] | undefined): Promise<'SAVED' | 'FAILED'> => {
-    const scope = input.scope();
-    if (!scope) return 'FAILED';
+  const sameScope = (scope: LensScope) => input.deploymentOf(scope.network) === scope.deployment;
+
+  /**
+   * Runs `edit` inside the queued update: it returns the next list (or undefined for none of the
+   * person's own) to write, or `false` to write nothing. Resolves the store's status, NOT_WRITTEN
+   * for a refusal, FAILED for a throw.
+   */
+  const run = async (
+    network: string,
+    edit: (s: UserSettings) => readonly string[] | undefined | false,
+  ): Promise<string> => {
     try {
-      const result = await input.update((s) => withMyLens(s, scope.network, list));
-      return result.status === 'SAVED' ? 'SAVED' : 'FAILED';
+      const result = await input.update((s) => {
+        const next = edit(s);
+        return next === false ? undefined : withMyLens(s, network, next);
+      });
+      return result.status;
     } catch (error) {
       console.error(error);
       return 'FAILED';
     }
   };
-  const add = async (principal: string): Promise<QuickResult> => {
-    const list = view();
+
+  /** One principal in or out of the latest list of the network in view (a quick Add or Remove). */
+  const quick = async (principal: string, kind: 'add' | 'remove'): Promise<QuickResult> => {
+    // What the press knew: its network, this site's view there and the cap, from the session.
+    const scope = input.scope();
+    const inherited = input.inherited();
     const cap = input.cap();
-    if (!list || cap === undefined) return { status: 'FAILED' };
-    const check = addTo(list, principal, cap);
-    if (check.status === 'DUPLICATE') return { status: 'SAVED' };
-    if (check.status === 'FULL') return { status: 'FULL' };
-    const saved = await write(check.list);
-    return saved === 'SAVED'
-      ? { status: 'SAVED', undo: { kind: 'added', principal } }
-      : { status: 'FAILED' };
-  };
-  const remove = async (principal: string): Promise<QuickResult> => {
-    const list = view();
-    if (!list) return { status: 'FAILED' };
-    const at = list.findIndex((q) => q.toLowerCase() === principal.toLowerCase());
-    const next = removeFrom(list, principal);
-    if (next.length === 0) return { status: 'LAST' };
-    const saved = await write(next);
-    if (saved !== 'SAVED') return { status: 'FAILED' };
-    return at >= 0
-      ? { status: 'SAVED', undo: { kind: 'removed', principal, at } }
-      : { status: 'SAVED' };
-  };
-  return {
-    add,
-    remove,
-    async undo(ticket) {
-      if (ticket.kind === 'added') {
-        const result = await remove(ticket.principal);
-        return result.status === 'SAVED' ? 'UNDONE' : 'FAILED';
+    if (!scope || (kind === 'add' && cap === undefined)) return { status: 'FAILED' };
+    let outcome: QuickResult = { status: 'FAILED' };
+    const status = await run(scope.network, (s) => {
+      if (!sameScope(scope)) return false;
+      const before = storedOwn(s, scope.network);
+      const current = before ?? inherited;
+      if (!current) return false;
+      let next: readonly string[];
+      if (kind === 'add') {
+        const check = addTo(current, principal, cap as number);
+        if (check.status === 'DUPLICATE') {
+          outcome = { status: 'SAVED' };
+          return false;
+        }
+        if (check.status === 'FULL') {
+          outcome = { status: 'FULL' };
+          return false;
+        }
+        next = check.list;
+      } else {
+        const p = principal.toLowerCase();
+        if (!current.some((q) => q.toLowerCase() === p)) {
+          outcome = { status: 'SAVED' };
+          return false;
+        }
+        next = removeFrom(current, principal);
+        if (next.length === 0) {
+          outcome = { status: 'LAST' };
+          return false;
+        }
       }
-      const list = view();
-      const cap = input.cap();
-      if (!list || cap === undefined) return 'FAILED';
-      const check = insertAt(list, ticket.principal, ticket.at, cap);
-      if (check.status === 'DUPLICATE') return 'UNDONE';
-      if (check.status === 'FULL') return 'FAILED';
-      return (await write(check.list)) === 'SAVED' ? 'UNDONE' : 'FAILED';
+      const after = readMyLens(next) ?? [...next];
+      outcome = { status: 'SAVED', undo: { scope, after, before } };
+      return after;
+    });
+    if (status === 'SAVED' || status === 'NOT_WRITTEN') return outcome;
+    return { status: 'FAILED' };
+  };
+
+  const base = (): LensBase | undefined => {
+    const scope = input.scope();
+    if (!scope) return undefined;
+    const own = storedOwn(input.settings(), scope.network);
+    return { scope, own: own !== undefined, ids: [...(own ?? input.inherited() ?? [])] };
+  };
+
+  return {
+    add: (principal) => quick(principal, 'add'),
+    remove: (principal) => quick(principal, 'remove'),
+    async undo(ticket) {
+      let outcome: 'UNDONE' | 'STALE' = 'STALE';
+      const status = await run(ticket.scope.network, (s) => {
+        const now = storedOwn(s, ticket.scope.network);
+        if (!sameScope(ticket.scope) || !now || !sameList(now, ticket.after)) return false;
+        outcome = 'UNDONE';
+        return ticket.before;
+      });
+      if (status === 'SAVED' || status === 'NOT_WRITTEN') return outcome;
+      return 'FAILED';
     },
-    base() {
-      const scope = input.scope();
-      if (!scope) return undefined;
-      const own = stored(input.settings(), scope.network);
-      return { scope, own: own !== undefined, ids: [...(view() ?? [])] };
-    },
-    async save(_base, next) {
-      return { status: await write(next) };
+    base,
+    async save(from, next) {
+      const { scope } = from;
+      let outcome: EditorResult = { status: 'FAILED' };
+      const status = await run(scope.network, (s) => {
+        const now = storedOwn(s, scope.network);
+        const unmoved =
+          sameScope(scope) &&
+          (from.own ? now !== undefined && sameList(now, from.ids) : now === undefined);
+        if (!unmoved) {
+          // This site's view is the session's: known here only while its network is in view.
+          const inView = input.scope();
+          const site = inView?.network === scope.network ? input.inherited() : undefined;
+          outcome = {
+            status: 'STALE',
+            current: { scope, own: now !== undefined, ids: [...(now ?? site ?? [])] },
+          };
+          return false;
+        }
+        outcome = { status: 'SAVED' };
+        // Already so: nothing to write.
+        if (next === undefined ? now === undefined : now !== undefined && sameList(now, next))
+          return false;
+        return next;
+      });
+      if (status === 'SAVED' || status === 'NOT_WRITTEN') return outcome;
+      return { status: 'FAILED' };
     },
   };
 }

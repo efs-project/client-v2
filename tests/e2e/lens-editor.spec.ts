@@ -17,7 +17,7 @@ import { mkdirSync } from 'node:fs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
-import { expect, objectLink } from './edit-support.ts';
+import { expect, objectLink, preview, start } from './edit-support.ts';
 import { entries, fixtureAtRoot, openRootAsGuest, row } from './folder-support.ts';
 import { press } from './press.ts';
 import {
@@ -27,6 +27,7 @@ import {
   rpcDown,
   serveConfig,
   serveDeployment,
+  showDetails,
 } from './support.ts';
 
 test.skip(
@@ -617,4 +618,208 @@ test('connected: you are row 1 of the view, fixed, with your address to copy; si
   } finally {
     await chain.finish();
   }
+});
+
+// Issue 228: a change to the view is applied to the list as stored when it is saved, never to the
+// copy a press was drawn from. Each case below is a forced order; in each, no stale action changes
+// whose files are read (the stored list, and the view the chip names).
+
+/** The principal of anvil account `index`, from the SDK (kept in the transcript's ids). */
+async function principalOf(chain: TestChain, index: number): Promise<string> {
+  await chain.actAs?.(index, async ({ efs, account }) => ({
+    [`p${index}`]: efs.lens.principalOf(account as never).toLowerCase(),
+  }));
+  return chain.ids[`p${index}`] as string;
+}
+
+const versions = (page: Page) => preview(page).locator('efs-files-file-versions');
+const versionToggle = (page: Page, principal: string) =>
+  versions(page).locator(`li.efs-version[data-author="${principal}"] wa-button.efs-lens-toggle`);
+
+/** Opens readme.txt's Versions, as a guest, and waits until no read of it is in flight. */
+async function openVersions(page: Page, chain: TestChain): Promise<void> {
+  await start(page, chain);
+  await showDetails(page);
+  await press(versions(page).locator('[slot="summary"]'));
+  await expect(page.locator('efs-files-file-versions[data-reading]')).toHaveCount(0);
+}
+
+test('two "Add to my view" presses with no redraw between them: both are kept; Undo takes back the last (Issue 228)', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-lens-two-adds',
+    "readme.txt (the fixture seed, by anvil #0) gets a version of their own from #2, then #3, from Node. A guest opens its Versions and presses Add to my view on #3's row and #2's in one task, then Undo.",
+  );
+  try {
+    await chain.editAs?.(2, 'Version by #2.\n');
+    await chain.editAs?.(3, 'Version by #3.\n');
+    const [p0, p2, p3] = [
+      await principalOf(chain, 0),
+      await principalOf(chain, 2),
+      await principalOf(chain, 3),
+    ];
+    await openVersions(page, chain);
+    await expect(versionToggle(page, p3)).toHaveAttribute('data-in-view', 'no');
+    await expect(versionToggle(page, p2)).toHaveAttribute('data-in-view', 'no');
+    expect(await savedLens(page), "this site's view: nothing stored").toBeUndefined();
+    chain.step("Open readme.txt's Versions as a guest: #3 and #2 are public rows, not in the view");
+
+    // Both pressed in one task: the second press comes before the first save is read back, so
+    // both are drawn from the same view.
+    await page.evaluate(
+      (ps) => {
+        for (const p of ps) {
+          const toggle = document.querySelector<HTMLElement>(
+            `efs-files-file-versions li.efs-version[data-author="${p}"] wa-button.efs-lens-toggle`,
+          );
+          if (!toggle) throw new Error(`no toggle for ${p}`);
+          toggle.click(); // press-raw: both presses in one task, which press() can't give
+        }
+      },
+      [p3, p2],
+    );
+    await expect.poll(() => savedLens(page)).toEqual([p0, p3, p2]);
+    await expect(chip(page)).toHaveAttribute('data-source', 'yours');
+    const notice = page.locator('efs-saves-banner .efs-view-notice');
+    await expect(notice).toContainText(/Added[\s\S]*to your view\./);
+    chain.step('Add #3 and #2 in one task: both are in the stored view, in press order');
+
+    // Undo takes back the last add only, from the list as it now is.
+    await press(notice.locator('wa-button.efs-view-undo'));
+    await expect.poll(() => savedLens(page)).toEqual([p0, p3]);
+    await expect(chip(page)).toHaveAttribute('data-source', 'yours');
+    await page.reload();
+    await booted(page);
+    expect(await savedLens(page)).toEqual([p0, p3]);
+    await chain.idle(500);
+    chain.step('Undo: #2 out again, #3 kept, across a reload');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('an "Add to my view" saved while the editor opens: its Save is refused, never written over the add (Issue 228)', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-lens-stale-save',
+    "readme.txt (the fixture seed, by anvil #0) gets a version of their own from #2, from Node. A guest opens its Versions, presses Add to my view on #2's row and opens the view editor in one task, adds #5 in the editor and saves: refused. Start again from the view as saved, then add #5 and save.",
+  );
+  try {
+    await chain.editAs?.(2, 'Version by #2.\n');
+    const [p0, p2] = [await principalOf(chain, 0), await principalOf(chain, 2)];
+    await openVersions(page, chain);
+    await expect(versionToggle(page, p2)).toHaveAttribute('data-in-view', 'no');
+    chain.step("Open readme.txt's Versions as a guest: #2 is a public row, not in the view");
+
+    // The add, then the editor, in one task: the editor starts from the view before the add.
+    await page.evaluate((p) => {
+      const toggle = document.querySelector<HTMLElement>(
+        `efs-files-file-versions li.efs-version[data-author="${p}"] wa-button.efs-lens-toggle`,
+      );
+      const control = document.querySelector<HTMLElement>(
+        '.efs-pathbar-end efs-lens-control wa-button.efs-lens-button',
+      );
+      if (!toggle || !control) throw new Error('no toggle or no view control');
+      toggle.click(); // press-raw: the add and the editor's opening in one task
+      control.click(); // press-raw: the same task as the add above
+    }, p2);
+    await expect(dialog(page)).toHaveAttribute('open', '');
+    await expect.poll(() => savedLens(page)).toEqual([p0, p2]);
+    await expect(rows(page)).toHaveCount(1);
+    chain.step(
+      'Add #2 and open the editor in one task: the add is saved; the editor shows the view before it',
+    );
+
+    await add(page, A5);
+    await expect(rows(page)).toHaveCount(2);
+    const saveButton = dialog(page).locator('wa-button.efs-lens-save');
+    await press(saveButton);
+    // Settled: the Save has come back, refused or not.
+    await expect(saveButton).not.toHaveAttribute('loading');
+    expect(await savedLens(page), 'the add is kept').toEqual([p0, p2]);
+    const stale = dialog(page).locator('.efs-lens-stale');
+    await expect(stale).toBeVisible();
+    await expect(dialog(page)).toHaveAttribute('open', '');
+    // The draft is kept, beside the view as saved now; a second Save waits for a choice.
+    await expect(rows(page)).toHaveCount(2);
+    await expect(stale.locator('.efs-lens-stale-now li')).toHaveCount(2);
+    await expect(saveButton).toHaveAttribute('disabled', '');
+    chain.step('Add #5 in the editor and Save: refused, nothing written; the view as saved shown');
+
+    // Start again from the view as saved: its two accounts, and nothing to save.
+    await press(stale.locator('wa-button.efs-lens-stale-reload'));
+    await expect(stale).toHaveCount(0);
+    await expect(rows(page)).toHaveCount(2);
+    await expect(rows(page).nth(1)).toHaveAttribute('data-principal', p2);
+    await expect(saveButton).toHaveAttribute('disabled', '');
+    await add(page, A5);
+    await expect(rows(page)).toHaveCount(3);
+    await press(saveButton);
+    await expect(dialog(page)).not.toHaveAttribute('open', '');
+    const saved = (await savedLens(page)) as string[];
+    expect(saved.slice(0, 2)).toEqual([p0, p2]);
+    expect(saved).toHaveLength(3);
+    await chain.idle(500);
+    chain.step('Start again from the saved view, add #5 and Save: all three kept');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('another tab reorders the view while the editor is open: its Save is refused until the person chooses (Issue 228)', async ({
+  page,
+}) => {
+  // No chain: the SDK opens on the deployment document alone, as in the cap test above.
+  const other = await page.context().newPage();
+  for (const p of [page, other]) {
+    await serveConfig(p);
+    await serveDeployment(p);
+    await rpcDown(p);
+  }
+  await page.goto('./');
+  await booted(page);
+  const [a, b, c] = ids(3) as [string, string, string];
+  await importLens(page, [a, b, c]);
+  await expect(chip(page)).toHaveAttribute('data-source', 'yours');
+  await openEditor(page);
+  await expect(rows(page)).toHaveCount(3);
+
+  // The other tab moves the first account down and saves.
+  await other.goto('./');
+  await booted(other);
+  await openEditor(other);
+  await press(rows(other).nth(0).locator('wa-button.efs-lens-down'));
+  await press(dialog(other).locator('wa-button.efs-lens-save'));
+  await expect(dialog(other)).not.toHaveAttribute('open', '');
+  await expect.poll(() => savedLens(page)).toEqual([b, a, c]);
+
+  // This tab's editor still holds the order it opened with; its Save is refused, nothing written.
+  await press(rows(page).nth(2).locator('wa-button.efs-lens-remove'));
+  await expect(rows(page)).toHaveCount(2);
+  const saveButton = dialog(page).locator('wa-button.efs-lens-save');
+  await press(saveButton);
+  await expect(saveButton).not.toHaveAttribute('loading');
+  expect(await savedLens(page), "the other tab's order is kept").toEqual([b, a, c]);
+  const stale = dialog(page).locator('.efs-lens-stale');
+  await expect(stale).toBeVisible();
+  await expect(stale.locator('.efs-lens-stale-now li')).toHaveCount(3);
+  await expect(saveButton).toHaveAttribute('disabled', '');
+  // Save is disabled under the choice, so focus is on its first way on.
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.activeElement?.classList.contains('efs-lens-stale-reload')),
+    )
+    .toBe(true);
+  await shot(page, 'editor-stale-1440');
+
+  // Keep my changes: the draft is saved over the view as it was shown, by the person's choice.
+  await press(stale.locator('wa-button.efs-lens-stale-keep'));
+  await expect(stale).toHaveCount(0);
+  await expect(saveButton).not.toHaveAttribute('disabled');
+  await press(saveButton);
+  await expect(dialog(page)).not.toHaveAttribute('open', '');
+  expect(await savedLens(page)).toEqual([a, b]);
+  await other.close();
 });
