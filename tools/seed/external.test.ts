@@ -176,9 +176,36 @@ describe('a file over one chunk reads back through the SDK by its UnixFS root (n
     ).rejects.toThrow(/big: MISMATCH.*Nothing was sent\./);
   });
 
+  // The read-back asks for the step's own locator (engine.ts readBackThrough: `locator:
+  // step.locator`), never for the bytes under some other CID. The same bytes added another way
+  // (here 256 KiB chunks, another root) don't make the step's CID served.
+  it('stops, sending nothing, when the gateway has the bytes only under another CID', async () => {
+    const elsewhere = ipfsCidOf(big, { chunkSize: 256 * 1024 });
+    expect(elsewhere).not.toBe(root);
+    const fetch = vi.fn(async (url: string | URL) =>
+      String(url) === `${GATEWAY}/ipfs/${elsewhere}`
+        ? new Response(big)
+        : new Response('not found', { status: 404 }),
+    );
+    const efs = createEfs({
+      rpcs: ['https://rpc.example.net/'],
+      deployment,
+      gateways: { ipfs: [GATEWAY], allowSchemes: ['ipfs'], timeoutMs: 1000 },
+      fetch: fetch as never,
+    });
+    const run = checkExternals(
+      bigSeed.steps,
+      [GATEWAY],
+      readBackThrough(checkRetrieval as never, efs),
+    );
+    await expect(run).rejects.toBeInstanceOf(SeedStop);
+    await expect(run).rejects.toThrow(/big: UNAVAILABLE.*Nothing was sent\./);
+    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([`${GATEWAY}/ipfs/${root}`]);
+  });
+
   it("the read-back is bound by the step's own length, not the reader's 50 MiB default", async () => {
     // checkRetrieval reads up to the length it is given (sdk-v2 files/location.ts), so the seed reads
-    // back a file larger than a reader opens by default, and publishes it with a warning (content.ts
+    // back a file larger than a reader opens by default, and takes it with a warning (content.ts
     // externalSizeWarning). A reader's whole-file read (readBytes) stops at 50 MiB unless raised.
     const { fetch, efs } = serving(() => new Response(big));
     const r = await checkRetrieval(efs as never, {

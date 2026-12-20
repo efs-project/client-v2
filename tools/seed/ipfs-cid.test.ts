@@ -51,9 +51,6 @@ const pseudo = (total: number, seed: number): Uint8Array => {
 };
 const zeros = (n: number) => new Uint8Array(n);
 
-/** The leaves of bytes streamed in recipe-size pieces: no whole-file buffer. */
-const leavesOf = (pieces: Iterable<Uint8Array>): IpfsLeaf[] =>
-  [...pieces].map((p) => ({ sha256: sha(p), size: p.length }));
 /** The leaves of `total` zero bytes: every full chunk is the same, so it is hashed once. */
 const zeroLeaves = (total: number): IpfsLeaf[] => {
   const full = { sha256: sha(new Uint8Array(MiB)), size: MiB };
@@ -220,10 +217,10 @@ describe("the seed's IPFS recipe (efs-seed-unixfs/1)", () => {
     );
   });
 
-  // The width boundary at the recipe's own sizes: 174 chunks fill one node; one byte more makes a
-  // second level. The leaves go straight to the tree (no 174 MiB buffer); the pseudo-random stream
-  // is made once, and 174 MiB is its first 174 chunks.
-  it('174 MiB is one node of 174 links; 174 MiB + 1 is two levels (zeros and pseudo-random)', () => {
+  // The width boundary at the recipe's own sizes, for uniform bytes: 174 chunks fill one node; one
+  // byte more makes a second level. Nothing is allocated or hashed at 174 MiB: every full chunk of
+  // zeros has one sha256, hashed once (zeroLeaves), and the leaves go straight to the tree.
+  it('174 MiB of zeros is one node of 174 links; 174 MiB + 1 is two levels', () => {
     expect(unixfsRootOf(zeroLeaves(174 * MiB))).toBe(
       'bafybeiehkrmqsoci5u5g4pzahfhb64hzyg4wtn62vjewazp5zjcngoifca',
     );
@@ -231,33 +228,52 @@ describe("the seed's IPFS recipe (efs-seed-unixfs/1)", () => {
     expect(unixfsRootOf(zeroLeaves(174 * MiB + 1))).toBe(
       'bafybeibvh2wc7n5urwrvmv7nxmk2htrwz3mqqs4ulqcnzwpxtpxoer6xmu',
     );
-    // Width 1024 (IPIP-0499's unixfs-v1-2025 profile; Kubo with --max-file-links=1024): one node.
-    expect(unixfsRootOf(zeroLeaves(174 * MiB + 1), 1024)).toBe(
-      'bafybeig2onvy7vgaim7t6m3m3z6u7hnzba5yoclhuj7b2qijcg5njfotcm',
-    );
-    const stream = leavesOf(pseudoBytes(174 * MiB + 1, 3));
-    expect(unixfsRootOf(stream.slice(0, 174))).toBe(
-      'bafybeib5mol5ncxdodrmg7bpkxqyxo64al2j4nwdf45owwzynmrxigi67e',
-    );
-    expect(unixfsRootOf(stream)).toBe(
-      'bafybeiedywxf6afjp6445zollfuw5pvlrpjs4ss2qwisjsjq27oy4qqufi',
-    );
-    expect(unixfsRootOf(stream, 1024)).toBe(
-      'bafybeibzijjrhcdg5snga5fu3lmtam4l3fdypei67jj42jvc2n2v5p556u',
-    );
-  }, 30_000);
+  });
 
-  it('refuses the same bytes added at width 1024: another recipe, another CID', () => {
-    // The whole 174 MiB + 1 file, through the validator itself (one pass of sha256 over it).
-    expect(
-      externalProblem(
-        'ipfs://bafybeig2onvy7vgaim7t6m3m3z6u7hnzba5yoclhuj7b2qijcg5njfotcm',
-        zeros(174 * MiB + 1),
-      ),
-    ).toMatch(
-      /the CID is not these bytes as this seed adds them \(efs-seed-unixfs\/1: CIDv1, raw leaves, 1048576-byte chunks, balanced, 174 links per node\), whose root is bafybeibvh2wc7n5urwrvmv7nxmk2htrwz3mqqs4ulqcnzwpxtpxoer6xmu\..*this seed re-pins by its one recipe/,
+  // The same bytes at width 1024 (IPIP-0499's unixfs-v1-2025 profile; Kubo 0.43.1 with
+  // --max-file-links=1024): one node, so another root, which the recipe never gives.
+  it("174 MiB + 1 of zeros at width 1024 is Kubo's other root, not the recipe's", () => {
+    const leaves = zeroLeaves(174 * MiB + 1);
+    const wide = unixfsRootOf(leaves, 1024);
+    expect(wide).toBe('bafybeig2onvy7vgaim7t6m3m3z6u7hnzba5yoclhuj7b2qijcg5njfotcm');
+    expect(unixfsRootOf(leaves)).not.toBe(wide);
+  });
+
+  // The width boundary with pseudo-random bytes, in small chunks at the recipe's width (174), so the
+  // order of 174 distinct links counts: 174 chunks of 64 bytes, and one byte more. Kubo 0.43.1:
+  //   ipfs add --only-hash -Q --cid-version=1 --raw-leaves --chunker=size-64 --max-file-links=174 \
+  //     --trickle=false --hash=sha2-256 <file>
+  // (and with --max-file-links=1024 for the wide root).
+  it('174 pseudo-random chunks are one node; one byte more is two levels, at width 174', () => {
+    const at = { chunkSize: 64, maxLinks: 174 };
+    expect(ipfsCidOf(pseudo(174 * 64, 5), at)).toBe(
+      'bafybeie32jl5rlk66j5yjig77ekjgcfkoau6v4ved5czfbgmy7risximem',
     );
-  }, 30_000);
+    const over = pseudo(174 * 64 + 1, 5);
+    expect(hex(over)).toBe('c231a0b3f20b0c9559cc81f5d0755212aa9e089a6bbcf8c6ed41d578f4c01282');
+    expect(ipfsCidOf(over, at)).toBe('bafybeihyvktkaj4k744tvkwfdtfye2y77owa5tqbnt7souooqjry2s4vxm');
+    expect(ipfsCidOf(over, { chunkSize: 64, maxLinks: 1024 })).toBe(
+      'bafybeiew35swluj2qxgxvan6l3pfwisd3g6qas7c2c3m2gdej5vpzi3lv4',
+    );
+  });
+
+  // The validator refuses a root of another width for real-size bytes: 2 MiB + 1 is three chunks,
+  // one node at width 174 and two levels at width 2. Kubo 0.43.1, `ipfs add --only-hash -Q
+  // --cid-version=1 --raw-leaves --chunker=size-1048576 --trickle=false --hash=sha2-256` with
+  // --max-file-links=174 (the recipe) and with --max-file-links=2.
+  it('refuses the same bytes added at another width: another recipe, another CID', () => {
+    const bytes = pseudo(2 * MiB + 1, 1);
+    expect(hex(bytes)).toBe('e2fec59ffc3699f505292cfce48aaf4fec926606822294cb936c03b48c7b976f');
+    const recipe = 'bafybeigeicwwh2sivwcm2pfyt5otgjzhozubqlzezjw4kqzjla2o5rq544';
+    expect(externalProblem(`ipfs://${recipe}`, bytes)).toBeUndefined();
+    expect(
+      externalProblem('ipfs://bafybeiefiwbe4djvo6fa6dk6in2rzc3h74ocrj73b7eujclmvxcmkpggxy', bytes),
+    ).toMatch(
+      new RegExp(
+        `the CID is not these bytes as this seed adds them \\(efs-seed-unixfs/1: CIDv1, raw leaves, 1048576-byte chunks, balanced, 174 links per node\\), whose root is ${recipe}\\..*this seed re-pins by its one recipe`,
+      ),
+    );
+  });
 
   it('refuses other ways to add one block of bytes: dag-pb leaves and CIDv0 (Kubo 0.43.1)', () => {
     const bytes = pseudo(1000, 1);

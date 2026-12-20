@@ -216,7 +216,7 @@ export const IPFS_ADD_FLAGS: readonly string[] = [
  * The most a reader reads of one file by default: the EFS SDK's whole-file read cap (`maxBytes`,
  * default 50 MiB, sdk-v2 packages/sdk/src/files/bytes.ts), which the client does not change (its
  * gateways set no maxBytes, apps/web/src/session/reader.ts). Not a limit on what the seed takes: a
- * larger external file is published as given, with a warning (Seed.warnings).
+ * larger external file is taken as given, with a warning (Seed.warnings).
  */
 export const READER_DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
 
@@ -386,12 +386,19 @@ export function externalProblem(locator: string, bytes: Uint8Array): string | un
 }
 
 /**
- * The warning for an external file larger than a reader reads by default
- * (READER_DEFAULT_MAX_BYTES), or undefined. The seed still takes it.
+ * The warning for an external file larger than a reader reads by default (`readerMaxBytes`,
+ * READER_DEFAULT_MAX_BYTES unless a test gives a smaller one), or undefined. The seed still takes
+ * it. Printed before anything is sent, so it says only what is true then.
  */
-export function externalSizeWarning(where: string, length: number): string | undefined {
-  if (length <= READER_DEFAULT_MAX_BYTES) return undefined;
-  return `${where}: ${length} bytes, over the ${READER_DEFAULT_MAX_BYTES} bytes (50 MiB) a reader reads of one file by default (the EFS SDK's maxBytes for a whole-file read; the client keeps it): a reader is told the file is too large to open unless that limit is raised. Published as given.`;
+export function externalSizeWarning(
+  where: string,
+  length: number,
+  readerMaxBytes: number = READER_DEFAULT_MAX_BYTES,
+): string | undefined {
+  if (length <= readerMaxBytes) return undefined;
+  const MiB = 1024 * 1024;
+  const inMiB = readerMaxBytes % MiB === 0 ? ` (${readerMaxBytes / MiB} MiB)` : '';
+  return `${where}: ${length} bytes, over the ${readerMaxBytes} bytes${inMiB} a reader reads of one file by default (the EFS SDK's maxBytes for a whole-file read; the client keeps it): a reader is told the file is too large to open unless that limit is raised. The seed takes the file as given.`;
 }
 
 /** The bytes a file or edit step publishes: UTF-8 text, or a binary type's base64 decoded. */
@@ -669,12 +676,15 @@ function readText(dir: string, file: string, binary = false): string {
 
 /**
  * Checks a parsed seed.json; `read` returns a text file's contents (for the step that names it),
- * or a binary file's bytes in base64 when `binary` is set.
+ * or a binary file's bytes in base64 when `binary` is set. `readerMaxBytes` is the size over which
+ * an external file is taken with a warning (externalSizeWarning): READER_DEFAULT_MAX_BYTES, and
+ * smaller only in a test, so a few-byte file shows the warning.
  */
 export function parseSeed(
   doc: unknown,
   read: (file: string, step?: Record<PropertyKey, unknown>, binary?: boolean) => string,
   override: Partial<Record<CuratorKey, string>> = {},
+  { readerMaxBytes = READER_DEFAULT_MAX_BYTES }: { readonly readerMaxBytes?: number } = {},
 ): Seed {
   if (typeof doc !== 'object' || doc === null) return fail('seed.json', 'not a JSON object');
   const d = doc as Record<string, unknown>;
@@ -910,7 +920,7 @@ export function parseSeed(
         const locator = str(s.locator, `${where}.locator`);
         const bad = externalProblem(locator, bytes);
         if (bad) fail(`${where} (${file})`, bad);
-        const large = externalSizeWarning(`${where} (${file})`, bytes.length);
+        const large = externalSizeWarning(`${where} (${file})`, bytes.length, readerMaxBytes);
         if (large) warnings.push(large);
         external.set(id, bytes);
         step = {

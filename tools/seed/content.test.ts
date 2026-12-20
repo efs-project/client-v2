@@ -413,19 +413,29 @@ describe('an external (IPFS) step: its CID is proven to be its bytes, offline', 
     expect(externalProblem(`bzz://${'ab'.repeat(32)}/`, small)).toMatch(/expected ipfs:\/\/<cid>/);
   });
 
-  it('takes a file over what a reader reads by default, with a warning that says so', () => {
-    expect(READER_DEFAULT_MAX_BYTES).toBe(50 * 1024 * 1024);
-    expect(externalSizeWarning('step e (e.jpg)', READER_DEFAULT_MAX_BYTES)).toBeUndefined();
-    const big = jpeg(READER_DEFAULT_MAX_BYTES + 1);
-    const s = parseSeed(
-      doc([folder, { ...ext, locator: `ipfs://${ipfsCidOf(big)}` }]),
-      reading(big),
+  it('warns of a file over what a reader reads by default, on its length alone', () => {
+    // The arithmetic and the words, on lengths: no 50 MiB buffer.
+    expect(READER_DEFAULT_MAX_BYTES).toBe(52428800);
+    expect(externalSizeWarning('step e (e.jpg)', 52428800)).toBeUndefined();
+    expect(externalSizeWarning('step e (e.jpg)', 52428801)).toBe(
+      "step e (e.jpg): 52428801 bytes, over the 52428800 bytes (50 MiB) a reader reads of one file by default (the EFS SDK's maxBytes for a whole-file read; the client keeps it): a reader is told the file is too large to open unless that limit is raised. The seed takes the file as given.",
     );
-    expect(s.warnings).toEqual([
-      "step e (e.jpg): 52428801 bytes, over the 52428800 bytes (50 MiB) a reader reads of one file by default (the EFS SDK's maxBytes for a whole-file read; the client keeps it): a reader is told the file is too large to open unless that limit is raised. Published as given.",
+  });
+
+  it('takes a file over the threshold, with the warning in Seed.warnings and not in the digest', () => {
+    // The wiring, on the 1000-byte file: parseSeed's readerMaxBytes (READER_DEFAULT_MAX_BYTES
+    // unless given) set to 999 so a small file is over it.
+    const plain = parseSeed(doc([folder, ext]), reading(small));
+    expect(plain.warnings).toEqual([]);
+    expect(
+      parseSeed(doc([folder, ext]), reading(small), {}, { readerMaxBytes: 1000 }).warnings,
+    ).toEqual([]);
+    const over = parseSeed(doc([folder, ext]), reading(small), {}, { readerMaxBytes: 999 });
+    expect(over.warnings).toEqual([
+      "step e (e.jpg): 1000 bytes, over the 999 bytes a reader reads of one file by default (the EFS SDK's maxBytes for a whole-file read; the client keeps it): a reader is told the file is too large to open unless that limit is raised. The seed takes the file as given.",
     ]);
-    // The warning is not the content: the digest is the steps' alone.
-    expect(s.digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(over.steps).toEqual(plain.steps);
+    expect(over.digest).toBe(plain.digest);
   });
 
   it('takes PNG, JPEG and WebP only, each with its signature', () => {
