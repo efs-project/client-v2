@@ -31,20 +31,23 @@ const provider = {
   },
 };
 
+const NETWORK = {
+  status: 'READY',
+  network: {
+    definition: {
+      chainId: 31337,
+      label: 'Local test',
+      testnet: true,
+      nativeCurrency: { symbol: 'ETH' },
+    },
+  },
+};
+const network = state<object>(NETWORK);
+
 function makeHost(translator: Awaited<ReturnType<typeof loadTranslator>>) {
   return {
     translator,
-    network: state({
-      status: 'READY',
-      network: {
-        definition: {
-          chainId: 31337,
-          label: 'Local test',
-          testnet: true,
-          nativeCurrency: { symbol: 'ETH' },
-        },
-      },
-    }),
+    network,
     location: state({ kind: 'none' }),
     names: state({ of: () => ({ name: undefined }) }),
     openLink: () => undefined,
@@ -168,6 +171,22 @@ const harness = {
   dropCounts() {
     element().counts = undefined;
   },
+  /**
+   * The element handed an SDK for another deployment (another ledger; the same file, account and
+   * count network), with no read of its own: what a parent passing a new session would do.
+   */
+  switchDeployment() {
+    const now = element().efs as unknown as typeof efs;
+    element().efs = {
+      ...now,
+      deployment: { ...now.deployment, ledger: `0x${'2e'.repeat(20)}` },
+    } as never;
+  },
+  /** The network in view with no definition to name (no label known). */
+  unnamedNetwork() {
+    network.set({ status: 'NONE' });
+  },
+  updateComplete: () => element().updateComplete.then(() => undefined),
   pressOnNextRead,
   pressRightAfter,
   claimElsewhere,
