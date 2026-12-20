@@ -57,6 +57,17 @@ export const CASES: readonly Case[] = [
   },
 ];
 
+/**
+ * Printed before Playwright runs: its list reporter shows the cases meant to fail as failures,
+ * and the run exits 1, so the log says first which ones those are and what decides.
+ */
+export function expectedLine(cases: readonly Case[]): string {
+  const failing = cases.filter((c) => c.status !== 'passed');
+  const verb = failing.length === 1 ? 'is' : 'are';
+  const which = failing.map((c) => `${c.name}: ${c.status}`).join('; ');
+  return `transcripts smoke: ${failing.length} of the ${cases.length} cases below ${verb} meant to fail (${which}). Only the verdict after them counts.`;
+}
+
 const files = (name: string): readonly string[] => [
   `${DIR}${name}.json`,
   `${DIR}${name}.deployment.json`,
@@ -145,6 +156,7 @@ function main(): number {
   try {
     for (const c of CASES)
       if (c.sentinel) for (const f of files(c.name)) writeFileSync(f, sentinelOf(f));
+    console.log(expectedLine(CASES));
     const run = spawnSync(
       'pnpm',
       [

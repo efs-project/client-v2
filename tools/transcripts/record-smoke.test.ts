@@ -1,7 +1,7 @@
 // How `pnpm transcripts:smoke` judges a run (record-smoke.ts). The run itself needs a fixture chain
 // and a browser, so CI's e2e-live-chain runs it; here, only the verdict on a run's results.
 import { describe, expect, it } from 'vitest';
-import { CASES, problemsOf, resultsOf } from './record-smoke.ts';
+import { CASES, expectedLine, problemsOf, resultsOf } from './record-smoke.ts';
 
 const byName = (name: string) => {
   const c = CASES.find((x) => x.name === name);
@@ -84,5 +84,20 @@ describe('record mode smoke verdict', () => {
     const results = resultsOf(report);
     expect(results.get('a')?.status).toBe('passed');
     expect(results.get('b')?.status).toBe('timedOut');
+  });
+});
+
+describe('the line before the run', () => {
+  it('names the cases meant to fail, and how each ends, before Playwright prints them as failures', () => {
+    expect(expectedLine(CASES)).toBe(
+      'transcripts smoke: 2 of the 3 cases below are meant to fail (record-smoke-timeout: timedOut; record-smoke-busy: failed). Only the verdict after them counts.',
+    );
+  });
+
+  it('follows the cases, not a fixed count', () => {
+    const one = CASES.filter((c) => c.name !== 'record-smoke-busy');
+    expect(expectedLine(one)).toBe(
+      'transcripts smoke: 1 of the 2 cases below is meant to fail (record-smoke-timeout: timedOut). Only the verdict after them counts.',
+    );
   });
 });
