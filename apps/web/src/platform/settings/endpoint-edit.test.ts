@@ -112,7 +112,7 @@ describe('endpoint edits applied to the stored list (Issue 226)', () => {
     expect(s.network.overrides.testnet).toEqual({ ipfsGateways: [THIRD] });
   });
 
-  it('an edit that changes nothing saves nothing: the same settings, no list of their own', () => {
+  it('an edit that changes nothing gives the same settings back: no list of their own is made', () => {
     for (const edit of [
       { kind: 'enable', url: MINE.url, enabled: true },
       { kind: 'enable', url: 'https://gone.example/', enabled: false },

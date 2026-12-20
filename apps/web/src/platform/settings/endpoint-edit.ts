@@ -1,7 +1,9 @@
 // One edit to an ordered endpoint list (RPCs or gateways), applied to the list as stored when the
 // edit is saved, never to the copy a press was drawn from: two quick presses then give both changes
-// (Issue 226). An entry is named by its URL, unique in a list, so an edit still means the same
-// endpoint after an earlier one moved things; one whose URL is gone by then does nothing.
+// (Issue 226). An entry is named by its URL, so an edit still means the same endpoint after an
+// earlier one moved things; one whose URL is gone by then does nothing. A URL is unique in a list
+// as read (model.ts readEndpoints merges copies); should a list ever hold one twice, an edit naming
+// it does nothing rather than act on whichever copy comes first.
 
 import type { Endpoint, NetworkOverrides, UserSettings } from './model.ts';
 import { MAX_ENDPOINTS } from './model.ts';
@@ -20,7 +22,7 @@ export type EndpointListKey = 'rpcs' | 'ipfsGateways' | 'arweaveGateways' | 'swa
 
 /**
  * `current` with `edit` applied: undefined for the operator's list, and `current` itself (the same
- * array) when the edit changes nothing, so nothing is saved for it.
+ * array) when the edit changes nothing.
  */
 export function applyEndpointEdit(
   current: readonly Endpoint[],
@@ -38,7 +40,9 @@ export function applyEndpointEdit(
   }
   const index = current.findIndex((e) => e.url === edit.url);
   const item = current[index];
-  if (item === undefined) return current;
+  // Gone, or (never from a read list) there twice: which row was meant can't be told.
+  if (item === undefined || current.findLastIndex((e) => e.url === edit.url) !== index)
+    return current;
   switch (edit.kind) {
     case 'enable':
       if (item.enabled === edit.enabled) return current;
@@ -59,6 +63,8 @@ export function applyEndpointEdit(
 /**
  * The settings with `edit` applied to one network's list as stored in `settings` (its override, else
  * `defaults`, the operator's list). For OsState's updater, which hands it the latest stored settings.
+ * An edit that changes nothing gives `settings` back unchanged, so no list of the person's own is
+ * made for it; the queue still saves that record (a new revision, the same values).
  */
 export function withEndpointEdit(
   settings: UserSettings,
