@@ -823,3 +823,50 @@ test('another tab reorders the view while the editor is open: its Save is refuse
   expect(await savedLens(page)).toEqual([a, b]);
   await other.close();
 });
+
+test('an edit made while a Save is being refused: the refusal still shows, over the kept draft (Issue 228)', async ({
+  page,
+}) => {
+  const other = await page.context().newPage();
+  for (const p of [page, other]) {
+    await serveConfig(p);
+    await serveDeployment(p);
+    await rpcDown(p);
+  }
+  await page.goto('./');
+  await booted(page);
+  const [a, b, c, d] = ids(4) as [string, string, string, string];
+  await importLens(page, [a, b, c, d]);
+  await openEditor(page);
+  await expect(rows(page)).toHaveCount(4);
+
+  await other.goto('./');
+  await booted(other);
+  await openEditor(other);
+  await press(rows(other).nth(0).locator('wa-button.efs-lens-down'));
+  await press(dialog(other).locator('wa-button.efs-lens-save'));
+  await expect(dialog(other)).not.toHaveAttribute('open', '');
+  await expect.poll(() => savedLens(page)).toEqual([b, a, c, d]);
+  await other.close();
+
+  // A remove, so Save is on; then Save and another remove in one task: the second edit lands
+  // while the Save is still being checked.
+  await press(rows(page).nth(3).locator('wa-button.efs-lens-remove'));
+  await expect(rows(page)).toHaveCount(3);
+  await page.evaluate(() => {
+    const dialog = document.querySelector('wa-dialog.efs-lens-dialog');
+    const save = dialog?.querySelector<HTMLElement>('wa-button.efs-lens-save');
+    const remove = dialog?.querySelectorAll<HTMLElement>(
+      'li.efs-lens-row wa-button.efs-lens-remove',
+    )[2];
+    if (!save || !remove) throw new Error('no Save or no remove');
+    save.click(); // press-raw: Save and an edit in one task, which press() can't give
+    remove.click(); // press-raw: the same task as the Save above
+  });
+  const stale = dialog(page).locator('.efs-lens-stale');
+  await expect(stale).toBeVisible();
+  expect(await savedLens(page), "the other tab's order is kept").toEqual([b, a, c, d]);
+  // The draft as it is now: both removes.
+  await expect(rows(page)).toHaveCount(2);
+  await expect(dialog(page).locator('wa-button.efs-lens-save')).toHaveAttribute('disabled', '');
+});

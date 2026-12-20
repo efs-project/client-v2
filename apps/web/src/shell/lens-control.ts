@@ -337,13 +337,22 @@ export class EfsLensControl extends EfsElement {
     if (!draft?.base || draft.stale) return;
     this.#saving.set(true);
     this.#failed.set(false);
-    const result = await this.model.save(draft.base, draft.reset ? undefined : draft.list);
+    const base = draft.base;
+    const result = await this.model.save(base, draft.reset ? undefined : draft.list);
     this.#saving.set(false);
-    if (result.status === 'SAVED') this.#close();
-    else if (result.status === 'STALE') {
+    if (result.status === 'SAVED') {
+      this.#close();
+      return;
+    }
+    // Said on the draft the editor holds now while it is still on the base that was refused,
+    // whatever its list became meanwhile (the rows stay live during the save); a draft opened
+    // again since has a base of its own (open()), so it is left alone.
+    const now = this.#draft.get();
+    if (now?.base !== base) return;
+    if (result.status === 'STALE') {
       // Nothing written: the draft stays, beside the view as it is now. Save waits for a choice,
       // so focus goes to the first of them (Save is disabled under it).
-      if (this.#draft.get() === draft) this.#draft.set({ ...draft, stale: result.current });
+      this.#draft.set({ ...now, stale: result.current });
       await this.updateComplete;
       this.querySelector<HTMLElement>('.efs-lens-stale wa-button')?.focus();
     } else this.#failed.set(true);
