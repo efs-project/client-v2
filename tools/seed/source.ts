@@ -13,6 +13,12 @@
 // is matched as a pattern and no symlink is followed. Replace refs are ignored
 // (--no-replace-objects), and the caller's GIT_* variables are not passed to git, so neither can
 // swap the objects read. Blobs are read raw (cat-file blob: no filters, no textconv).
+//
+// A partial clone (--filter=blob:none, --filter=tree:0) answers a question about an object it
+// lacks by fetching it from its promisor remote: a network request whose object id the pack chose.
+// So git runs with lazy fetching off (--no-lazy-fetch and GIT_NO_LAZY_FETCH=1), every object is
+// asked for with `cat-file -e` before it is read, and one this checkout lacks is refused as
+// missing, never fetched (source.test.ts proves the object is still missing afterwards).
 import { execFileSync } from 'node:child_process';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -48,8 +54,12 @@ function git(dir: string, args: readonly string[], maxBuffer = 16 * 1024 * 1024)
   env.GIT_CEILING_DIRECTORIES = dirname(dir);
   env.GIT_NO_REPLACE_OBJECTS = '1';
   env.GIT_TERMINAL_PROMPT = '0';
+  // Never fetch an object this checkout lacks (a partial clone's lazy fetch). Both forms: the
+  // variable, and the option, which makes a git too old to know it (before 2.44) fail loudly on
+  // every read instead of quietly ignoring the variable and fetching.
+  env.GIT_NO_LAZY_FETCH = '1';
   try {
-    return execFileSync('git', ['--no-replace-objects', '-C', dir, ...args], {
+    return execFileSync('git', ['--no-replace-objects', '--no-lazy-fetch', '-C', dir, ...args], {
       env,
       maxBuffer,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -61,24 +71,52 @@ function git(dir: string, args: readonly string[], maxBuffer = 16 * 1024 * 1024)
   }
 }
 
-/** One entry of a tree (ls-tree -z): its mode, type, object id and name. */
+/** One entry of a tree (ls-tree -z): its mode, type, object id, and its name's raw bytes. */
 interface TreeEntry {
   readonly mode: string;
   readonly type: string;
   readonly oid: string;
-  readonly name: string;
+  /** Exactly the bytes git stores: never decoded, so a name that isn't UTF-8 matches nothing. */
+  readonly name: Buffer;
 }
 
+/** Whether this checkout holds `oid` itself (lazy fetching is off, so asking never fetches it). */
+function holds(dir: string, oid: string): boolean {
+  try {
+    git(dir, ['cat-file', '-e', oid]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The refusal for an object this checkout doesn't hold: what is true, and what to do. */
+const missing = (what: string, oid: string, dir: string): Error =>
+  new Error(
+    `${what} ${oid} is not in this checkout: ${dir} does not hold it (a partial clone holds only some objects, and the seed never fetches). Fetch it there yourself, then run again`,
+  );
+
+/**
+ * A tree's entries, split on NUL as bytes. Each name is the raw bytes after the entry's first TAB
+ * (git writes mode, type and id in ASCII before it), never decoded: decoding a whole listing as
+ * UTF-8 turns a name that isn't UTF-8 into U+FFFD, which a pack's path could then match (Codex,
+ * 2026-12-20). A sibling with such a name is simply another entry, matched by nobody.
+ */
 function treeEntries(dir: string, tree: string): TreeEntry[] {
-  const out = git(dir, ['ls-tree', '-z', '--full-tree', tree]).toString('utf8');
-  return out
-    .split('\0')
-    .filter((line) => line.length > 0)
-    .map((line) => {
-      const tab = line.indexOf('\t');
-      const [mode = '', type = '', oid = ''] = line.slice(0, tab).split(' ');
-      return { mode, type, oid, name: line.slice(tab + 1) };
-    });
+  const out = git(dir, ['ls-tree', '-z', '--full-tree', tree]);
+  const entries: TreeEntry[] = [];
+  for (let at = 0; at < out.length; ) {
+    let end = out.indexOf(0, at);
+    if (end < 0) end = out.length;
+    const line = out.subarray(at, end);
+    at = end + 1;
+    if (line.length === 0) continue;
+    const tab = line.indexOf(0x09);
+    if (tab < 0) throw new Error(`git ls-tree gave an entry with no name in tree ${tree}`);
+    const [mode = '', type = '', oid = ''] = line.subarray(0, tab).toString('latin1').split(' ');
+    entries.push({ mode, type, oid, name: Buffer.from(line.subarray(tab + 1)) });
+  }
+  return entries;
 }
 
 /**
@@ -98,22 +136,26 @@ export function gitSources(repos: ReadonlyMap<string, string>): SourceReader {
     } catch (e) {
       throw new Error(`${dir} is not a git repo (${(e as Error).message})`);
     }
-    let kind: string;
-    try {
-      kind = git(dir, ['cat-file', '-t', source.commit]).toString('utf8').trim();
-    } catch {
-      throw new Error(
-        `commit ${source.commit} is not in ${dir}: fetch it there yourself (the seed never fetches)`,
-      );
-    }
+    if (!holds(dir, source.commit)) throw missing('commit', source.commit, dir);
+    const kind = git(dir, ['cat-file', '-t', source.commit]).toString('utf8').trim();
     if (kind !== 'commit') throw new Error(`${source.commit} is a ${kind} in ${dir}, not a commit`);
-    // Walk the commit's tree one path segment at a time: nothing is a pattern, no link is followed.
+    // Walk the commit's tree one path segment at a time: nothing is a pattern, no link is followed,
+    // and each tree is asked for before it is listed (a treeless clone lacks them).
     const parts = source.path.split('/');
-    let tree = `${source.commit}^{tree}`;
+    // The root tree's id from the commit object itself (`^{tree}` would look the tree up too).
+    const header = /^tree ([0-9a-f]{40})\n/.exec(
+      git(dir, ['cat-file', 'commit', source.commit]).toString('latin1'),
+    );
+    if (!header) throw new Error(`commit ${source.commit} names no tree git can read here`);
+    let tree = header[1] as string;
     let entry: TreeEntry | undefined;
     for (const [i, part] of parts.entries()) {
       const here = parts.slice(0, i + 1).join('/');
-      entry = treeEntries(dir, tree).find((e) => e.name === part);
+      const folder = i === 0 ? 'the root folder' : parts.slice(0, i).join('/');
+      if (!holds(dir, tree)) throw missing(`the tree of ${folder} at that commit,`, tree, dir);
+      // Byte for byte against the segment's UTF-8 (well formed: content.ts refuses a lone surrogate).
+      const want = Buffer.from(part, 'utf8');
+      entry = treeEntries(dir, tree).find((e) => e.name.equals(want));
       if (!entry) throw new Error(`commit ${source.commit} has no ${here}`);
       if (i === parts.length - 1) break;
       if (entry.mode === '120000')
@@ -133,6 +175,7 @@ export function gitSources(repos: ReadonlyMap<string, string>): SourceReader {
       throw new Error(
         `${source.path} is a ${last.type === 'tree' ? 'folder' : `${last.type} (mode ${last.mode})`} at commit ${source.commit}, not a file`,
       );
+    if (!holds(dir, last.oid)) throw missing(`the blob of ${source.path},`, last.oid, dir);
     const type = git(dir, ['cat-file', '-t', last.oid]).toString('utf8').trim();
     if (type !== 'blob') throw new Error(`${source.path}'s object is a ${type}, not a blob`);
     const size = Number(git(dir, ['cat-file', '-s', last.oid]).toString('utf8').trim());
