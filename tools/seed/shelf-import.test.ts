@@ -72,6 +72,15 @@ for (const pack of [SHELF_PACK, SHELF_PUBLIC_PACK, GAMES_PACK, GAMES_STAGE_1_PAC
       }
     });
 
+    it("names every file's author, a catalog entry's `authors` joined when it has no `author`", () => {
+      for (const row of sources.split('\n').filter((l) => l.startsWith('| files/')))
+        expect(row.split('|')[3]?.trim(), row.split('|')[1]).not.toBe('');
+      if (pack === SHELF_PACK)
+        expect(
+          sources.split('\n').find((l) => l.startsWith('| files/history/eip-3675.md |')),
+        ).toContain('| Mikhail Kalinin, Danny Ryan, Vitalik Buterin |');
+    });
+
     it('holds no link a deployment cannot follow: https only', () => {
       for (const s of seed.steps) {
         if (s.do !== 'external' || s.mediaType !== 'text/markdown') continue;
