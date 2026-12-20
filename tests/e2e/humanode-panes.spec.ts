@@ -1658,6 +1658,17 @@ async function captureTabs(
   for (const [name, p] of tabs) {
     if (!p || p.isClosed()) continue;
     const parts: string[] = [];
+    // The header: whether the tab was shown and focused, which tells a return re-read (a blur and
+    // focus, or a hide and show) apart from the rest.
+    try {
+      const at = await p.evaluate(() => ({
+        visibilityState: document.visibilityState,
+        hasFocus: document.hasFocus(),
+      }));
+      parts.push(`# ${name}: visibilityState=${at.visibilityState} hasFocus=${at.hasFocus}`);
+    } catch (e) {
+      parts.push(`# ${name}: (no visibility or focus: ${String(e)})`);
+    }
     try {
       parts.push(await p.locator('body').ariaSnapshot({ timeout: 5_000 }));
     } catch (e) {
