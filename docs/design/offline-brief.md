@@ -134,7 +134,7 @@
 
 **Decision (PM, 2026-11-25):** as recommended: memory-only by default, and the opt-in only on the stable origin, with a cap, Clear and re-verify on read.
 
-**Superseded (James, 2026-12-14):** "Why would caching be opt in? … We should be caching for performance anyway." Caching is on by default on every origin but a shared path gateway, with no switch: the client loads from cache and replaces with fresh data as it arrives. Kept from the decision above: a cap, verified bytes re-checked on read, and a way to clear it (Settings → Data → Forget, and Reset). The first such cache is `efs-last-seen` (`shell.md`, "What this browser remembers"); it reveals which places were visited to anyone with the device.
+**Superseded (James, 2026-12-14):** "Why would caching be opt in? … We should be caching for performance anyway." Caching is on by default on every origin but a shared path gateway, with no switch: the client loads from cache and replaces with fresh data as it arrives. Kept from the decision above: a cap, verified bytes re-checked on read, and a way to clear it (Settings → Data → "Clear cached places", and Reset). The first such cache is `efs-last-seen` (`shell.md`, "Cached places"); it reveals which places were visited to anyone with the device.
 
 ## 6. What must work offline first? (PM)
 

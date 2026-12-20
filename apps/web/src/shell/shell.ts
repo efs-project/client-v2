@@ -38,6 +38,7 @@ import { appIcon } from '../ui/icons.ts';
 import { efsLogo } from '../ui/logo.ts';
 import { modalShowing } from '../ui/modal.ts';
 import { labelText } from '../ui/visible-text.ts';
+import { advisoryLine } from './advisory.ts';
 import {
   type AppDescriptor,
   type AppHost,
@@ -276,7 +277,10 @@ export class EfsShell extends EfsElement {
         const kind = outcome.kind === 'resplit' && outcome.later ? 'resplit-later' : outcome.kind;
         next.set(p.sequenceId, kind);
         if (this.#announced.get(p.sequenceId) !== kind) {
-          const words = describeSave(p, network, this.translator, later);
+          // Said as the row says it: the words point at the line only while one shows.
+          const warned =
+            advisoryLine(this.saves.advisories.get().get(p.sequenceId.toLowerCase())) !== undefined;
+          const words = describeSave(p, network, this.translator, later, outcome, warned);
           news.push({ sequenceId: p.sequenceId, words, urgent: sayUrgently(outcome) });
         }
       }

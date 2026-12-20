@@ -726,7 +726,17 @@ export function finalityWait(
 }
 
 /** The message for an outcome, with the detail some outcomes add. */
-export function saveMessage(o: SaveOutcome): MessageId {
+export function saveMessage(
+  o: SaveOutcome,
+  /**
+   * `warned`: whether the surface draws the discarded-attempt line beside these words. After
+   * ADVISORY_CHANGED the words point at that line; once none shows (the last warning hidden since),
+   * they say only what was sent, never asking to read a warning that isn't there (PM, issue 188).
+   */
+  { warned = true }: { readonly warned?: boolean } = {},
+): MessageId {
+  if (o.kind === 'advisory-changed' && !warned)
+    return o.committed > 0 ? 'save.advisoryChangedClearPart' : 'save.advisoryChangedClear';
   if (o.kind === 'busy' && o.save) return 'save.busyElsewhere';
   if (o.kind === 'unresolved' && o.committed > 0) return 'save.unresolvedPart';
   if (o.kind === 'discarded' && o.committed > 0) return 'save.discardedPart';

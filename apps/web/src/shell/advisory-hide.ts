@@ -11,10 +11,16 @@
 // a review that showed the line and is then hidden elsewhere sends as is (a shrink never answers
 // ADVISORY_CHANGED), and one reviewed while hidden and restored elsewhere is asked to review again.
 // Nothing here is kept in localStorage or sessionStorage, and the journal is never scanned.
+//
+// A hide never asks for a wallet ("a local warning preference is not a Connect press", Codex): it
+// is offered only while the account the line is about is the connected one, READY on this network
+// (hideAllowed), and the press checks that again. If it drifted, the help says so and nothing is
+// asked, hidden or sent.
 
 import type { Hex } from '@efs/sdk';
 import type { DiscardAdvisory, DiscardedAttempt, EfsWriter, HideResult } from '@efs/sdk/actions';
 import type { MessageId } from '../ui/i18n.ts';
+import type { WriterAvailability } from './writer-state.ts';
 
 const same = (a: Hex, b: Hex) => a.toLowerCase() === b.toLowerCase();
 
@@ -32,6 +38,14 @@ export function hideOffers(a: DiscardAdvisory | undefined): readonly DiscardedAt
       x.collision.state === 'UNKNOWN' &&
       a.active.some((id) => same(id, x.planId)),
   );
+}
+
+/**
+ * Whether a hide may be offered, or pressed, for `account`'s line: only while it is the connected
+ * account, READY on this network (WRONG_CHAIN is not READY). Never a reason to ask for a wallet.
+ */
+export function hideAllowed(available: WriterAvailability, account: string): boolean {
+  return available.status === 'READY' && available.account.toLowerCase() === account.toLowerCase();
 }
 
 /** The hidden warnings Settings lists to turn back on: hidden, and still at risk. */

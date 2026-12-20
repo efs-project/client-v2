@@ -144,7 +144,7 @@ async function firstFrame(page: Page): Promise<Frame> {
   return (await frames(page))[0] as Frame;
 }
 /**
- * Rewrites what this browser remembers for the folder (the efs-last-seen store) as something else
+ * Rewrites the cached place for the folder (the efs-last-seen store) as something else
  * might have: its theme file's bytes.
  */
 async function rememberTheme(page: Page, theme: number[]): Promise<void> {
@@ -654,7 +654,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
       'At 1280 to 1920 px the themed box is 20 rem or more and every divider moves 4 rem each way',
     );
 
-    // Last seen (docs/design/shell.md, "What this browser remembers"): loaded again, the folder
+    // Last seen (docs/design/shell.md, "Cached places"): loaded again, the folder
     // wears Bold in the first frame its panes are drawn in (never the app's look first), the Wiki
     // is there with the page last seen, labelled so until read again; then the fresh read takes over.
     await page.addInitScript(sampleFrames);

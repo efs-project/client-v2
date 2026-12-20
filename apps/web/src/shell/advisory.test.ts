@@ -177,6 +177,25 @@ describe('ADVISORY_CHANGED and PLAN_ID_TAKEN as outcomes', () => {
     expect(saveAction(part)).toBe('continue');
   });
 
+  it('ADVISORY_CHANGED with no line left (the last warning hidden since): the words never ask to read a warning', () => {
+    const none = saveOutcome(changed(ACTIVE));
+    const part = saveOutcome(changed(ACTIVE, 1, 2));
+    // A review (Send again) and a row or the announcer (Continue on a partial save): with the line
+    // drawn, the words point at it; with none drawn, they don't.
+    expect(saveMessage(none, { warned: true })).toBe('save.advisoryChanged');
+    expect(saveMessage(part, { warned: true })).toBe('save.advisoryChangedPart');
+    expect(saveMessage(none, { warned: false })).toBe('save.advisoryChangedClear');
+    expect(saveMessage(part, { warned: false })).toBe('save.advisoryChangedClearPart');
+    for (const id of ['save.advisoryChangedClear', 'save.advisoryChangedClearPart'] as const)
+      expect((en as Record<string, string>)[id]).not.toMatch(/warning/i);
+    // The press is the same either way: the person's, never by itself.
+    expect(saveAction(none)).toBe('send-again');
+    expect(saveAction(part)).toBe('continue');
+    // Every other outcome's words don't depend on the line.
+    const notThrough = saveOutcome(progress({ state: 'NOT_STARTED', committed: 0, total: 1 }));
+    expect(saveMessage(notThrough, { warned: false })).toBe(saveMessage(notThrough));
+  });
+
   it("PLAN_ID_TAKEN: the SDK's words, a different plan prepared by the person, no retry", () => {
     const taken = (committed: number) =>
       progress({

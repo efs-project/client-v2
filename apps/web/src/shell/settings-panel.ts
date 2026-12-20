@@ -34,7 +34,15 @@ import { tRich } from '../ui/rich.ts';
 import { labelParts, labelText } from '../ui/visible-text.ts';
 import { hiddenWarnings, hideWarning } from './advisory-hide.ts';
 import { RULE_MESSAGES } from './endpoint-list.ts';
-import { type HiddenView, hiddenBefore, hiddenKey, readHidden } from './hidden-warnings.ts';
+import {
+  afterRestore,
+  type HiddenView,
+  hiddenBefore,
+  hiddenDrawn,
+  hiddenKey,
+  type RestoreSaid,
+  readHidden,
+} from './hidden-warnings.ts';
 import type { OsState } from './os-state.ts';
 import { readFloorReset } from './read-floor.ts';
 import type { ReaderSession } from './reader-state.ts';
@@ -139,7 +147,7 @@ export class EfsSettingsPanel extends EfsElement {
 
   #notice = state<MessageId | undefined>(undefined);
   #pending = state<Pending | undefined>(undefined);
-  /** "Forget what this browser remembers": what the last press did. */
+  /** "Clear cached places": what the last press did. */
   #forgot = state<'forgotten' | 'failed' | undefined>(undefined);
   #release = state<ReleaseState>({ kind: 'idle' });
   #releaseAbort: AbortController | undefined;
@@ -152,7 +160,9 @@ export class EfsSettingsPanel extends EfsElement {
   /** The warning being turned back on. */
   #restoring = state<Hex | undefined>(undefined);
   /** What the last "Turn back on" met (busy, refused, failed), for one attempt. */
-  #restoreSaid = state<{ readonly planId: Hex; readonly id: MessageId } | undefined>(undefined);
+  #restoreSaid = state<RestoreSaid | undefined>(undefined);
+  /** One was turned back on in this opening: the section stays drawn, at zero too. */
+  #hiddenKept = state(false);
   #scope: OwnerScope | undefined;
 
   override connectedCallback(): void {
@@ -162,9 +172,10 @@ export class EfsSettingsPanel extends EfsElement {
     effect(this.#scope, () => {
       if (!this.#drawerOpen.get() || this.writer === undefined) return;
       const available = this.writer.availability.get();
+      const connected = this.writer.readingAccount.get() !== undefined;
       const n = this.os.network.get();
       const network = 'network' in n ? n.network.definition.id : undefined;
-      queueMicrotask(() => this.#readHidden(available, network));
+      queueMicrotask(() => this.#readHidden(available, connected, network));
     });
   }
 
@@ -174,16 +185,24 @@ export class EfsSettingsPanel extends EfsElement {
     this.#scope?.dispose();
   }
 
-  #readHidden(available: Parameters<typeof hiddenBefore>[0], network: string | undefined): void {
-    const before = hiddenBefore(available);
+  #readHidden(
+    available: Parameters<typeof hiddenBefore>[0],
+    connected: boolean,
+    network: string | undefined,
+  ): void {
+    const before = hiddenBefore(available, connected);
     if (before !== undefined) {
       this.#hiddenFor = undefined;
+      this.#hiddenKept.set(false);
+      this.#restoreSaid.set(undefined);
       this.#hidden.set(before);
       return;
     }
     const key = hiddenKey(available, network);
     if (key === undefined || key === this.#hiddenFor) return;
     this.#hiddenFor = key;
+    // Another account or network: another list, so nothing kept from the last one.
+    this.#hiddenKept.set(false);
     this.#hidden.set({ kind: 'loading' });
     this.#restoreSaid.set(undefined);
     const account = available.status === 'READY' ? available.account : '';
@@ -194,31 +213,43 @@ export class EfsSettingsPanel extends EfsElement {
     })();
   }
 
-  /** "Turn back on": the SDK shows the warning again; the list is its advisory read after. */
+  /**
+   * "Turn back on": the SDK shows the warning again; the list is the advisory read after it
+   * (afterRestore: unreadable is unavailable, never an empty list or the old one). Focus goes to
+   * the next "Turn back on", else the section's heading (the section stays, at zero).
+   */
   async #restore(planId: Hex): Promise<void> {
     const shown = this.#hidden.get();
     if (shown.kind !== 'ready' || this.#restoring.get() !== undefined) return;
     const key = this.#hiddenFor;
     this.#restoring.set(planId);
     this.#restoreSaid.set(undefined);
-    let said: MessageId | undefined;
+    let said: RestoreSaid | undefined;
+    let done = false;
     try {
       const writer = await this.writer?.writer();
-      if (writer === undefined) said = 'settings.data.hidden.failed';
+      if (writer === undefined) said = { planId, id: 'settings.data.hidden.failed' };
       else {
-        const done = await hideWarning(writer, planId, false);
-        said = done.said;
-        if (done.advisory && this.#hiddenFor === key)
-          this.#hidden.set({ kind: 'ready', account: shown.account, advisory: done.advisory });
+        const after = afterRestore(await hideWarning(writer, planId, false), planId, shown.account);
+        said = after.said;
+        done = after.view !== undefined;
+        if (after.view !== undefined && this.#hiddenFor === key) {
+          this.#hiddenKept.set(true);
+          this.#hidden.set(after.view);
+        }
       }
     } catch (error) {
       console.error(error);
-      said = 'settings.data.hidden.failed';
+      said = { planId, id: 'settings.data.hidden.failed' };
     } finally {
       this.#restoring.set(undefined);
     }
-    if (said !== undefined) this.#restoreSaid.set({ planId, id: said });
-    else this.restored?.();
+    this.#restoreSaid.set(said);
+    if (done) this.restored?.();
+    await this.updateComplete;
+    const section = this.querySelector<HTMLElement>('.efs-hidden-warnings');
+    const next = section?.querySelector<HTMLElement>('wa-button.efs-hidden-show:not([disabled])');
+    (done ? (next ?? section?.querySelector<HTMLElement>('h4')) : undefined)?.focus();
   }
 
   /** The manifest is fetched only when someone opens settings, never at boot. */
@@ -245,6 +276,8 @@ export class EfsSettingsPanel extends EfsElement {
     drawer.open = true;
     // Each opening reads the hidden warnings afresh (another tab may have hidden one since).
     this.#hiddenFor = undefined;
+    this.#hiddenKept.set(false);
+    this.#restoreSaid.set(undefined);
     this.#drawerOpen.set(true);
     this.#loadRelease();
     drawer.addEventListener(
@@ -377,8 +410,8 @@ export class EfsSettingsPanel extends EfsElement {
     const replacement = pending.kind === 'import' ? pending.settings : DEFAULT_SETTINGS;
     // Keep the compare-and-set revision of what we're replacing.
     void this.#save((current) => ({ ...replacement, revision: current.revision }));
-    // Reset also forgets what this browser remembers of places (never on a shared gateway, where
-    // nothing was kept).
+    // Reset also clears cached places (never on a shared gateway, where nothing was kept). Never
+    // the save journal.
     if (pending.kind === 'reset' && !this.os.settingsInfo.get().sharedGateway)
       void forgetLastSeen(globalThis.indexedDB);
   }
@@ -833,7 +866,7 @@ export class EfsSettingsPanel extends EfsElement {
    */
   #hiddenWarnings(t: Translator['t']) {
     const view = this.#hidden.get();
-    if (view.kind === 'off') return nothing;
+    if (!hiddenDrawn(view, this.#hiddenKept.get())) return nothing;
     const list = view.kind === 'ready' ? hiddenWarnings(view.advisory) : [];
     const n = this.os.network.get();
     const network = 'network' in n ? n.network.definition.label : undefined;
@@ -844,17 +877,16 @@ export class EfsSettingsPanel extends EfsElement {
     });
     const restoring = this.#restoring.get();
     const said = this.#restoreSaid.get();
-    const words =
-      view.kind === 'no-wallet'
-        ? 'settings.data.hidden.noWallet'
-        : view.kind === 'wrong-chain'
-          ? 'settings.data.hidden.wrongChain'
-          : view.kind === 'unavailable'
-            ? 'settings.data.hidden.unavailable'
-            : undefined;
+    // About one warning: said while it is listed. About the list (a failed refresh): until the next.
+    const saying =
+      said &&
+      (said.planId === undefined ||
+        list.some((a) => a.planId.toLowerCase() === said.planId?.toLowerCase()))
+        ? said
+        : undefined;
     return html`<div class="wa-stack wa-gap-xs efs-hidden-warnings">
       <div class="efs-with-help efs-settings-heading">
-        <h4>
+        <h4 tabindex="-1">
           ${
             view.kind === 'ready'
               ? t('settings.data.hidden.heading', { count: list.length })
@@ -868,7 +900,11 @@ export class EfsSettingsPanel extends EfsElement {
           html`<p>${t('settings.data.hidden.help')}</p>`,
         )}
       </div>
-      ${words ? html`<p class="efs-quiet">${t(words)}</p>` : nothing}
+      ${
+        view.kind === 'unavailable'
+          ? html`<p class="efs-quiet">${t('settings.data.hidden.unavailable')}</p>`
+          : nothing
+      }
       ${
         view.kind === 'ready' && network !== undefined
           ? html`<p class="efs-quiet efs-hidden-for">
@@ -896,9 +932,7 @@ export class EfsSettingsPanel extends EfsElement {
             </ul>`
           : nothing
       }
-      <p class="efs-quiet efs-hidden-said" role="status">
-        ${said && list.some((a) => a.planId.toLowerCase() === said.planId.toLowerCase()) ? t(said.id) : nothing}
-      </p>
+      <p class="efs-quiet efs-hidden-said" role="status">${saying ? t(saying.id) : nothing}</p>
     </div>`;
   }
 

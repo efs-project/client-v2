@@ -2078,6 +2078,12 @@ efs-saves-banner {
   display: none;
 }
 
+/* "Turn back on" moves focus here when it was the last: mark where it went, for a pointer too. */
+.efs-hidden-warnings h4:focus {
+  outline: var(--wa-focus-ring);
+  outline-offset: var(--wa-focus-ring-offset);
+}
+
 /* A row with help and no ask (no cross-context saving): the help beside the message box, in a
    column of its own, so it is always seen and never over the text. A row that asks has it at the
    end of the ask instead (.efs-save-ask), so its text keeps the row's width. */

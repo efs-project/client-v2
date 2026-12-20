@@ -1,4 +1,4 @@
-// The "last seen" database's name and Settings' "Forget what this browser remembers" (the store
+// The "last seen" database's name and Settings' "Clear cached places" (the store
 // itself is the File Browser's: apps/files/last-seen-db.ts). Here, not there, so the settings
 // panel (startup code) can forget it without loading the app.
 

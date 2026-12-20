@@ -4,7 +4,13 @@ import type { Hex } from '@efs/sdk';
 import { type DiscardAdvisory, HIDE_WARNING_WORDS, type HideResult } from '@efs/sdk/actions';
 import { describe, expect, it } from 'vitest';
 import en from '../ui/messages/en.json' with { type: 'json' };
-import { hiddenWarnings, hideAnswer, hideOffers, hideWarning } from './advisory-hide.ts';
+import {
+  hiddenWarnings,
+  hideAllowed,
+  hideAnswer,
+  hideOffers,
+  hideWarning,
+} from './advisory-hide.ts';
 
 const word = (k: number) => `0x${k.toString(16).padStart(64, '0')}` as Hex;
 const LOCK = 'efs:31337:0x01:0x02:0x03';
@@ -83,10 +89,10 @@ describe('which warnings a hide is offered for', () => {
 });
 
 describe('the words before the hide press', () => {
-  it("the SDK's first two sentences, then where to turn it back on (no save history here)", () => {
+  it("the SDK's first two sentences, then how to turn it back on (no save history here)", () => {
     const [first, second] = HIDE_WARNING_WORDS.split(/(?<=\.) /);
     expect(en['save.hideWords']).toBe(
-      `${first} ${second} You can turn this warning back on in Settings under Data.`,
+      `${first} ${second} To turn it back on, connect this account on this network and open Settings → Data.`,
     );
     expect(en['save.hideWords']).not.toMatch(/save history/);
   });
@@ -155,5 +161,29 @@ describe('each answer to a hide or a restore', () => {
       true,
     );
     expect(got).toEqual({});
+  });
+});
+
+describe('a hide is offered and pressed only for the connected account, on this network', () => {
+  const ME = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
+  const OTHER = '0x90F79bf6EB2c4f870365E785982E1f101E93b906';
+
+  it('READY as that account (any case): offered', () => {
+    expect(hideAllowed({ status: 'READY', account: ME }, ME)).toBe(true);
+    expect(hideAllowed({ status: 'READY', account: ME.toLowerCase() }, ME)).toBe(true);
+  });
+
+  it('never as a reason to connect: no wallet, another account, the wrong network, no session, a shared gateway', () => {
+    expect(hideAllowed({ status: 'NO_WALLET' }, ME)).toBe(false);
+    expect(hideAllowed({ status: 'READY', account: OTHER }, ME)).toBe(false);
+    expect(hideAllowed({ status: 'WRONG_CHAIN', wanted: 1, actual: 2 }, ME)).toBe(false);
+    expect(hideAllowed({ status: 'NO_SESSION' }, ME)).toBe(false);
+    expect(hideAllowed({ status: 'SHARED_GATEWAY' }, ME)).toBe(false);
+  });
+
+  it('the words when it drifted by the press are quiet and ask nothing', () => {
+    expect(en['save.hideDrifted']).toBe(
+      'Not hidden: hiding needs this account connected on this network.',
+    );
   });
 });

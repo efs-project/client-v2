@@ -24,7 +24,7 @@ import { tRich } from '../ui/rich.ts';
 import { txHashLine } from '../ui/tx-hash.ts';
 import { labelParts, labelText } from '../ui/visible-text.ts';
 import { type AdvisoryLine, advisoryLine, handBack } from './advisory.ts';
-import { hideOffers, hideWarning } from './advisory-hide.ts';
+import { hideAllowed, hideOffers, hideWarning } from './advisory-hide.ts';
 import { advisoryNote, focusAfterHide } from './advisory-note.ts';
 import { DISCARD_IDLE, discardConfirm, discardHolder } from './discard.ts';
 import type { DraftStore } from './drafts.ts';
@@ -141,6 +141,8 @@ export function describeSave(
   later?: ReadonlySet<string>,
   /** The row's outcome, when the caller has it already (computed once per row). */
   outcome: SaveOutcome = shownOutcome(p, later),
+  /** The row draws the discarded-attempt line (saveMessage's `warned`). */
+  warned = true,
 ): string {
   const t = translator.t.bind(translator);
   const wait = finalityWait(
@@ -152,7 +154,7 @@ export function describeSave(
   const name = outcome.kind === 'saved' ? savedName(p.effect) : undefined;
   if (name !== undefined) return t('save.savedName', { name: labelText(name) });
   return t(
-    saveMessage(outcome),
+    saveMessage(outcome, { warned }),
     saveValues(outcome, shortAccount, (id) => chainName(network, id, t), translator.locale),
   );
 }
@@ -677,26 +679,22 @@ export class EfsSavesBanner extends EfsElement {
    * "Hide this warning", pressed in a row's line help for one discarded attempt (client issue 188).
    * Never sends. Done: the saves are listed again from the journal, and the row's line is the
    * advisory the SDK lists next (never patched here); other tabs see it at their next listing.
-   * Busy or refused: said in the help, and the line stays.
+   * Busy or refused: said in the help, and the line stays. Offered only while the row's account
+   * is the connected one on this network; never a wallet request or Connect (Codex): if that
+   * drifted by the press, the help says so, and nothing is asked, hidden or sent.
    */
   async #hide(p: SequenceProgress, planId: Hex): Promise<void> {
     const id = p.sequenceId.toLowerCase();
     if (this.#hiding.get() !== undefined || this.#busy.get() !== undefined) return;
-    const ready = this.writer.availability.get();
-    if (ready.status !== 'READY') {
-      this.dispatchEvent(new CustomEvent(REQUEST_WALLET_EVENT, { bubbles: true, composed: true }));
+    const say = (said: MessageId) =>
+      this.#hideSaid.set(new Map(this.#hideSaid.get()).set(id, { planId, id: said }));
+    if (!hideAllowed(this.writer.availability.get(), p.account)) {
+      say('save.hideDrifted');
       return;
     }
-    if (ready.account.toLowerCase() !== p.account.toLowerCase()) {
-      this.#notice(p.sequenceId, { kind: 'other-account' });
-      return;
-    }
-    const forget = () => {
-      const next = new Map(this.#hideSaid.get());
-      next.delete(id);
-      this.#hideSaid.set(next);
-    };
-    forget();
+    const next = new Map(this.#hideSaid.get());
+    next.delete(id);
+    this.#hideSaid.set(next);
     this.#hiding.set(id);
     let said: MessageId | undefined;
     try {
@@ -704,7 +702,14 @@ export class EfsSavesBanner extends EfsElement {
       // lock alone meanwhile, so it can't answer the press BUSY.
       const done = await this.saves.advance(p.sequenceId, async () => {
         const writer = await this.writer.writer();
-        return writer ? hideWarning(writer, planId, true) : undefined;
+        if (
+          writer === undefined ||
+          !hideAllowed(this.writer.availability.get(), p.account) ||
+          !hideAllowed(this.writer.availability.get(), writer.account)
+        ) {
+          return { said: 'save.hideDrifted' as const };
+        }
+        return hideWarning(writer, planId, true);
       });
       said = done?.said;
     } catch (error) {
@@ -714,7 +719,7 @@ export class EfsSavesBanner extends EfsElement {
       this.#hiding.set(undefined);
     }
     if (said !== undefined) {
-      this.#hideSaid.set(new Map(this.#hideSaid.get()).set(id, { planId, id: said }));
+      say(said);
       return;
     }
     await this.saves.refresh({ settle: false });
@@ -884,11 +889,22 @@ export class EfsSavesBanner extends EfsElement {
       outcome.kind !== 'reverted';
     const variant = done || (settling && calm) ? 'success' : 'warning';
     const local = 'network' in this.network && onLocalChain(this.network.network);
+    const shown = this.saves.advisories.get().get(p.sequenceId.toLowerCase());
     const message = damaged
       ? t('save.damaged')
       : standing
         ? t(heldMessage(standing, local))
-        : describeSave(p, this.network, this.translator, later, outcome);
+        : // The words point at the line only while one shows (saveMessage's `warned`). They differ
+          // only after ADVISORY_CHANGED, whose press (Send again, Continue) always pays and has no
+          // Discard confirm, so its line is exactly advisoryLine(shown), as `warn` below.
+          describeSave(
+            p,
+            this.network,
+            this.translator,
+            later,
+            outcome,
+            advisoryLine(shown) !== undefined,
+          );
     // UNRESOLVED (sdk-v2 issue 81): the fee line on every such row, before any press; "Stop and
     // save again" beside Stop when the person's edit is kept here.
     const unresolved = outcome.kind === 'unresolved';
@@ -922,7 +938,6 @@ export class EfsSavesBanner extends EfsElement {
     // The discarded-attempt line (client issue 188) above a paying press, from the advisory the
     // save last carried; the press hands that same advisory back. A row with the fee line has no
     // paying press (Stop, Stop and save again), so the two never meet.
-    const shown = this.saves.advisories.get().get(p.sequenceId.toLowerCase());
     const warn: AdvisoryLine | undefined =
       payingPress(asking ? 'continue' : action) && notice?.kind !== 'confirm-discard'
         ? advisoryLine(shown)
@@ -1018,6 +1033,7 @@ export class EfsSavesBanner extends EfsElement {
                     ? feeWords
                     : advisoryNote(t, warn, p.sequenceId.toLowerCase(), false, {
                         offers: hideOffers(shown),
+                        allowed: hideAllowed(this.writer.availability.get(), p.account),
                         working: this.#hiding.get() !== undefined,
                         said: this.#hideSaid.get().get(p.sequenceId.toLowerCase()),
                         locale: this.translator.locale,
@@ -1221,7 +1237,14 @@ export class EfsSavesBanner extends EfsElement {
       // Newest first (saves-state.ts).
       ...saves.map((p) => ({
         key: p.sequenceId,
-        words: describeSave(p, this.network, this.translator, later),
+        words: describeSave(
+          p,
+          this.network,
+          this.translator,
+          later,
+          undefined,
+          advisoryLine(this.saves.advisories.get().get(p.sequenceId.toLowerCase())) !== undefined,
+        ),
         urgent: needsAttention(p) && !settlingAlone(p, later),
         view: this.#row(p, t),
       })),

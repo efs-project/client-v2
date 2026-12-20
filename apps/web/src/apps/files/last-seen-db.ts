@@ -1,6 +1,6 @@
 // The "last seen" store (last-seen.ts): one IndexedDB database on this origin, beside the vote
 // claims' (claim-db.ts) and opened the same way, its handle dropped when the browser closes it or
-// another page deletes the database (Settings' "Forget what this browser remembers").
+// another page deletes the database (Settings' "Clear cached places").
 //
 // Created only by the first write: a read of a database that isn't there yet aborts its creation
 // (the upgrade from version 0), so a guest who has seen nothing worth remembering leaves nothing

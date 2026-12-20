@@ -20,11 +20,16 @@ const HELP: Readonly<Record<AdvisoryLine, MessageId>> = {
 export interface HideControl {
   /** The attempts a hide is offered for now (hideOffers of the advisory the line is drawn from). */
   readonly offers: readonly DiscardedAttempt[];
+  /**
+   * The line's account is the connected one, READY on this network (hideAllowed). Otherwise the
+   * help offers no hide at all (never a Connect): only what the last press met, if anything.
+   */
+  readonly allowed: boolean;
   /** A hide is running: every hide button waits. */
   readonly working: boolean;
   /**
-   * The last press's answer (busy, refused), about one attempt: said only while a hide is still
-   * offered for it, so it never outlives the state it was given for.
+   * The last press's answer (busy, refused, the wallet changed), about one attempt: said only while
+   * the line still shows that attempt as one a hide is for, so it never outlives its state.
    */
   readonly said?: { readonly planId: Hex; readonly id: MessageId } | undefined;
   /** For the discard time of each attempt, when there are several. */
@@ -41,6 +46,9 @@ function hidePart(t: Translator['t'], hide: HideControl | undefined) {
   const when = new Intl.DateTimeFormat(hide.locale, { dateStyle: 'medium', timeStyle: 'medium' });
   const said = hide.said;
   const saying = said && hide.offers.some((o) => same(o.planId, said.planId)) ? said : undefined;
+  // On one line: :empty hides it when there is nothing to say.
+  const status = html`<p class="efs-advisory-hide-said" role="status">${saying ? t(saying.id) : nothing}</p>`;
+  if (!hide.allowed) return status;
   return html`<p>${t('save.hideWords')}</p>
     <div class="efs-advisory-hides wa-stack wa-gap-xs">
       ${hide.offers.map(
@@ -60,7 +68,7 @@ function hidePart(t: Translator['t'], hide: HideControl | undefined) {
         >`,
       )}
     </div>
-    <p class="efs-advisory-hide-said" role="status">${saying ? t(saying.id) : nothing}</p>`;
+    ${status}`;
 }
 
 /**

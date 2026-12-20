@@ -37,6 +37,7 @@ const LINE =
   'An earlier transaction from this account may still go through. If it does, this save could fail and still cost a fee.';
 const DAMAGED = 'An earlier save from this account has a damaged record here';
 const CHANGED = 'Nothing was sent. Read the warning, then send again.';
+const CLEAR = "Nothing was sent. Send again when you're ready.";
 const BUSY = 'This save is busy elsewhere, in another tab or an open wallet prompt.';
 
 /** The advisory's line in a review's footer, or on a banner row. */
@@ -427,7 +428,8 @@ test("a Discard answered BUSY with the row's confirm open: the busy line, then D
 // asked to review again, before any wallet request.
 
 const HIDE_WORDS =
-  'The earlier transaction could still go through and cost you a fee. Hiding this warning does not cancel it. You can turn this warning back on in Settings under Data.';
+  'The earlier transaction could still go through and cost you a fee. Hiding this warning does not cancel it. To turn it back on, connect this account on this network and open Settings → Data.';
+const DRIFTED = 'Not hidden: hiding needs this account connected on this network.';
 
 /**
  * An ordinary save (a record to copy), then the next edit held by a damaged record and discarded:
@@ -471,8 +473,10 @@ async function turnBackOn(page: Page): Promise<void> {
   await expect(section.locator('.efs-hidden-for')).toContainText(/0x976e…0aa9\W* on \W*Testnet/);
   await expect(section.locator('.efs-hidden-item')).toHaveCount(1);
   await press(section.locator('wa-button.efs-hidden-show'));
+  // The last one: the section stays, at zero, for this opening, and focus goes to its heading.
   await expect(section.locator('h4')).toHaveText(/Hidden warnings \(.*0.*\)/);
   await expect(section.locator('.efs-hidden-item')).toHaveCount(0);
+  await expect(section.locator('h4')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.locator('wa-drawer.efs-settings')).not.toHaveAttribute('open');
 }
@@ -523,6 +527,12 @@ test('a review showing the line, hidden from a row in another tab, sends once on
     const review = await discardedReview(one, chain, `0x${'e2'.repeat(32)}`);
     const two = await context.newPage();
     await secondTab(two, chain);
+    // Nothing hidden yet: Settings draws no "Hidden warnings" at all (quiet at a known zero).
+    await openSettings(two);
+    await expect(two.locator('wa-drawer.efs-settings [data-section="data"]')).toBeVisible();
+    await expect(hiddenSection(two)).toHaveCount(0);
+    await two.keyboard.press('Escape');
+    await expect(two.locator('wa-drawer.efs-settings')).not.toHaveAttribute('open');
     const row2 = save(two, 'not-through');
     await expect(words(row2)).toHaveText(LINE);
     await hideFrom(row2);
@@ -573,6 +583,171 @@ test('a review made while hidden, turned back on in another tab: the press answe
     expect(sendRequests(chain), 'the next press sends once').toHaveLength(before + 1);
     expect(chain.broadcasts).toHaveLength(before + 1);
     chain.step('Tab 1: Send again: one send');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test("after ADVISORY_CHANGED, hiding the last warning: the review's words no longer ask to read a warning; the next press sends once", async ({
+  context,
+}) => {
+  const chain = await testChain('live-advisory-changed-then-hidden', 'live only');
+  try {
+    const one = await context.newPage();
+    const review = await discardedReview(one, chain, `0x${'e4'.repeat(32)}`);
+    await hideFrom(review);
+    await expect(line(review)).toHaveCount(0);
+    const two = await context.newPage();
+    await secondTab(two, chain);
+    await turnBackOn(two);
+    const before = sendRequests(chain).length;
+    await press(review.locator('wa-button.efs-review-send'));
+    await expect(review.locator('.efs-review-not-sent')).toContainText(CHANGED);
+    await expect(words(review)).toHaveText(LINE);
+    chain.step('Hidden, turned back on in tab 2; tab 1 Send: ADVISORY_CHANGED with the line');
+
+    // The last warning hidden from that same review: no line, and the words ask for none.
+    await hideFrom(review);
+    await expect(line(review)).toHaveCount(0);
+    await expect(review.locator('.efs-review-not-sent')).toContainText(CLEAR);
+    await expect(review.locator('.efs-review-not-sent')).not.toContainText(/warning/i);
+    expect(sendRequests(chain), 'the hide sends nothing').toHaveLength(before);
+    chain.step('Hide the last warning: no line; "Nothing was sent. Send again…"; nothing sent');
+
+    await press(review.locator('wa-button.efs-review-send'));
+    await expect(reviewDialog(one)).toHaveCount(0);
+    expect(sendRequests(chain), 'the next press sends once').toHaveLength(before + 1);
+    chain.step('Send again: one send');
+  } finally {
+    await chain.finish();
+  }
+});
+
+// A hide never asks for a wallet (Codex: "A local warning preference is not a Connect press"): it
+// is offered only while the line's account is the connected one on this network, and the press
+// checks again. Disconnected, the help has no hide; drifted by the press, the help says so, and
+// nothing is asked, hidden or sent.
+
+const walletDialog = (page: Page) => page.locator('wa-dialog.efs-wallet-dialog');
+const asked = (chain: TestChain) => chain.walletCalls.filter((m) => m === 'eth_requestAccounts');
+
+test('a pending row while disconnected: its help offers no hide, and no wallet is asked', async ({
+  context,
+}) => {
+  const chain = await testChain('live-advisory-hide-disconnected', 'live only');
+  try {
+    const page = await context.newPage();
+    const review = await discardedReview(page, chain, `0x${'e5'.repeat(32)}`);
+    await expect(review).toHaveAttribute('open', '');
+    // The pending row, as a reload lists it from the journal.
+    await page.reload();
+    await booted(page);
+    const row = save(page, 'not-through');
+    await expect(words(row)).toHaveText(LINE);
+    const before = asked(chain).length;
+
+    await chain.walletEmits(page, 'accountsChanged', []);
+    await expect(words(row)).toHaveText(LINE);
+    await press(line(row).locator('wa-button.efs-help'));
+    const help = line(row).locator('wa-popover');
+    await expect(help).toBeVisible();
+    await expect(help.locator('wa-button.efs-advisory-hide')).toHaveCount(0);
+    await expect(help).not.toContainText(HIDE_WORDS);
+    await expect(walletDialog(page)).not.toHaveAttribute('open', '');
+    expect(asked(chain), 'no wallet request').toHaveLength(before);
+    expect(sendRequests(chain)).toHaveLength(1);
+    chain.step('Disconnected: the row keeps its line; its help has no hide; nothing asked');
+  } finally {
+    await chain.finish();
+  }
+});
+
+/**
+ * Opens the line's help in `scope` with its one hide, disconnects the wallet, and presses that hide
+ * as it was drawn (the press of a page that hadn't redrawn yet): the press's own check refuses it.
+ */
+async function pressAfterDisconnect(
+  page: Page,
+  chain: TestChain,
+  scope: ReturnType<Page['locator']>,
+) {
+  await press(line(scope).locator('wa-button.efs-help'));
+  const help = line(scope).locator('wa-popover');
+  const hide = help.locator('wa-button.efs-advisory-hide');
+  await expect(hide).toHaveCount(1);
+  const drawn = await hide.elementHandle();
+  await chain.walletEmits(page, 'accountsChanged', []);
+  await expect(hide).toHaveCount(0);
+  await drawn?.dispatchEvent('click'); // press-raw: the press of the hide as drawn before the disconnect
+  return help;
+}
+
+test("a disconnect between showing a row's hide and its press: no wallet asked, nothing hidden (the line stays, after a reload too), nothing sent", async ({
+  context,
+}) => {
+  const chain = await testChain('live-advisory-hide-drift-row', 'live only');
+  try {
+    const page = await context.newPage();
+    const review = await discardedReview(page, chain, `0x${'e6'.repeat(32)}`);
+    await expect(review).toHaveAttribute('open', '');
+    // The pending row, as a reload lists it from the journal.
+    await page.reload();
+    await booted(page);
+    const row = save(page, 'not-through');
+    await expect(words(row)).toHaveText(LINE);
+    const before = asked(chain).length;
+
+    const help = await pressAfterDisconnect(page, chain, row);
+    await expect(help.locator('.efs-advisory-hide-said')).toHaveText(DRIFTED);
+    await expect(words(row)).toHaveText(LINE);
+    await expect(walletDialog(page)).not.toHaveAttribute('open', '');
+    expect(asked(chain), 'no wallet request').toHaveLength(before);
+    expect(sendRequests(chain)).toHaveLength(1);
+    chain.step(
+      'Disconnected after the help showed its hide; the drawn hide pressed: said so; nothing asked',
+    );
+
+    // Nothing was hidden: after a reload the row still has the line.
+    await page.reload();
+    await booted(page);
+    await expect(words(save(page, 'not-through'))).toHaveText(LINE);
+    expect(sendRequests(chain), 'nothing sent').toHaveLength(1);
+    chain.step('Reload: the line is still there; nothing sent');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test("a disconnect between showing the review's hide and its press: the review closes, and the press drawn before asks no wallet, hides nothing, sends nothing", async ({
+  context,
+}) => {
+  const chain = await testChain('live-advisory-hide-drift-review', 'live only');
+  try {
+    const page = await context.newPage();
+    const review = await discardedReview(page, chain, `0x${'e7'.repeat(32)}`);
+    const before = asked(chain).length;
+    await press(line(review).locator('wa-button.efs-help'));
+    const hide = line(review).locator('wa-popover wa-button.efs-advisory-hide');
+    await expect(hide).toHaveCount(1);
+    const drawn = await hide.elementHandle();
+    await chain.walletEmits(page, 'accountsChanged', []);
+    // Disconnected, the review closes (saving needs a wallet); its hide goes with it.
+    await expect(reviewDialog(page)).toHaveCount(0);
+    await drawn?.dispatchEvent('click'); // press-raw: the press of the hide as drawn before the disconnect
+    await expect(walletDialog(page)).not.toHaveAttribute('open', '');
+    expect(asked(chain), 'no wallet request').toHaveLength(before);
+    expect(sendRequests(chain)).toHaveLength(1);
+    chain.step(
+      "Disconnected with the review's hide showing: the review closes; the drawn hide pressed asks nothing",
+    );
+
+    // Nothing was hidden: the pending row, listed after a reload, still has the line.
+    await page.reload();
+    await booted(page);
+    await expect(words(save(page, 'not-through'))).toHaveText(LINE);
+    expect(sendRequests(chain), 'nothing sent').toHaveLength(1);
+    expect(asked(chain), 'no wallet request').toHaveLength(before);
+    chain.step('Reload: the row has the line; nothing sent');
   } finally {
     await chain.finish();
   }

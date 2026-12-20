@@ -211,7 +211,7 @@ const makeLastSeen = (page: Page) =>
 const databases = (page: Page) =>
   page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name ?? '').sort());
 
-test('Forget what this browser remembers deletes the last-seen store, and nothing else', async ({
+test('Clear cached places deletes the last-seen store, and nothing else (never the save journal)', async ({
   page,
 }) => {
   await serveConfig(page);
@@ -221,12 +221,12 @@ test('Forget what this browser remembers deletes the last-seen store, and nothin
   expect(await databases(page)).toContain('efs-last-seen');
   const others = (await databases(page)).filter((n) => n !== 'efs-last-seen');
   await openSettings(page);
-  await press(page.getByRole('button', { name: 'Forget what this browser remembers' }));
-  await expect(page.locator('efs-settings-panel')).toContainText('Forgotten.');
+  await press(page.getByRole('button', { name: 'Clear cached places' }));
+  await expect(page.locator('efs-settings-panel')).toContainText('Cleared.');
   await expect.poll(() => databases(page)).toEqual(others);
 });
 
-test('Reset all settings also forgets what this browser remembers', async ({ page }) => {
+test('Reset all settings also clears cached places', async ({ page }) => {
   await serveConfig(page);
   await page.goto('./');
   await booted(page);
@@ -234,10 +234,8 @@ test('Reset all settings also forgets what this browser remembers', async ({ pag
   await openSettings(page);
   await addEndpoint(page, 'wss://node.example.org/ws', 'Socket');
   await press(page.getByRole('button', { name: 'Reset all settings' }));
-  await expect(page.locator('efs-settings-panel')).toContainText(
-    /what this browser remembers is forgotten/,
-  );
-  // Cancel forgets nothing.
+  await expect(page.locator('efs-settings-panel')).toContainText(/cached places are cleared/);
+  // Cancel clears nothing.
   await press(page.getByRole('button', { name: 'Cancel' }));
   expect(await databases(page)).toContain('efs-last-seen');
   await press(page.getByRole('button', { name: 'Reset all settings' }));

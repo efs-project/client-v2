@@ -34,7 +34,7 @@ import { markEach } from '../../platform/marks.ts';
 import { onLocalChain } from '../../platform/settings/model.ts';
 import { plannerLens } from '../../session/lens-everyone.ts';
 import { advisoryMemo, handBack, keepAdvisory, reviewShown } from '../../shell/advisory.ts';
-import { hideOffers, hideWarning } from '../../shell/advisory-hide.ts';
+import { hideAllowed, hideOffers, hideWarning } from '../../shell/advisory-hide.ts';
 import { advisoryNote, focusAfterHide } from '../../shell/advisory-note.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import {
@@ -907,11 +907,17 @@ export class EfsFileEditor extends EfsElement {
    * "Hide this warning", pressed in the review's line help for one discarded attempt (client issue
    * 188). Never sends. Done: the review shows the advisory the SDK lists next (never patched
    * here), Send hands that one back, and this tab's rows are listed again; other tabs see it at
-   * their next listing. Busy or refused: said in the help, and the line stays.
+   * their next listing. Busy or refused: said in the help, and the line stays. Offered only while
+   * the review's account is the connected one on this network; never a wallet request or Connect
+   * (Codex): if that drifted by the press, the help says so, and nothing is asked, hidden or sent.
    */
   async #hide(planId: Hex): Promise<void> {
     const s = this.#phase.get();
     if (s.phase !== 'review' || this.#hiding.get()) return;
+    if (!hideAllowed(this.host.saving.availability.get(), s.writer.account)) {
+      this.#hideSaid.set({ plan: s.plan, planId, id: 'save.hideDrifted' });
+      return;
+    }
     this.#hiding.set(true);
     this.#hideSaid.set(undefined);
     let said: MessageId | undefined;
@@ -1302,7 +1308,7 @@ export class EfsFileEditor extends EfsElement {
                 <p role="alert">${
                   held
                     ? t(heldMessage(held, this.#onLocalChain()))
-                    : t(saveMessage(sent.outcome), values)
+                    : t(saveMessage(sent.outcome, { warned: warn !== undefined }), values)
                 }</p>
                 ${nonce.listed ? html`<p class="efs-nonce-listed">${t('save.nonceListed')}</p>` : nothing}
                 ${sent.progress?.current?.txHash ? txHashLine(sent.progress.current.txHash, t) : nothing}
@@ -1351,6 +1357,9 @@ export class EfsFileEditor extends EfsElement {
           ? html`<p slot="footer" class="efs-save-second-fee efs-review-fee">${t(reviewFee)}</p>`
           : advisoryNote(t, warn, 'edit-review', true, {
               offers: hideOffers(advisory),
+              allowed:
+                s.phase === 'review' &&
+                hideAllowed(this.host.saving.availability.get(), s.writer.account),
               working: this.#hiding.get(),
               said: hideSaid?.plan === s.plan ? hideSaid : undefined,
               locale: this.host.translator.locale,
