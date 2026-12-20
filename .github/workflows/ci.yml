@@ -11,8 +11,11 @@ on:
 permissions:
   contents: read
 
+# The nightly has its own group: a push to main never cancels it, and it never cancels a push run
+# (both share refs/heads/main; Dec 14, Dec 19 and Dec 20 were each cancelled that way). A newer run
+# of the same kind still cancels an older one.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
   cancel-in-progress: true
 
 jobs:
