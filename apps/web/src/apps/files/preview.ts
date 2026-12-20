@@ -1808,7 +1808,8 @@ export class EfsFilesPreview extends EfsElement {
                   : nothing
           }
           ${
-            // Read by itself, over 1 MiB: only its own locations were tried. Other locations wait
+            // Read by itself, larger than this pane read by itself before the 200 MB line, for its type:
+            // only its own locations were tried. Other locations wait
             // for this press (or Try again, when the outcome offers it).
             !verified &&
             s.ownOnly &&

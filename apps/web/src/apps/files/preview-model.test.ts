@@ -141,10 +141,11 @@ describe('runPreview against the SDK fixtures', () => {
     const image = { ...open, file: { ...open.file, size, mediaType: 'image/jpeg' } };
     const r = reads(image, fixture('bytes-inline-verified'));
     expect((await run(r)).at(-1)).toMatchObject({ phase: 'read' });
-    // No maxBytes (the reader's own capacity bounds it), and over 1 MiB unasked: no other locations.
+    // No maxBytes (the reader's own capacity bounds it), and within the picture's own limit the
+    // read is as before the 200 MB line: no otherLocations option at all.
     const opts = (r.readBytes.mock.calls[0] as unknown[] | undefined)?.[2];
     expect(opts).not.toHaveProperty('maxBytes');
-    expect(opts).toMatchObject({ otherLocations: false });
+    expect(opts).not.toHaveProperty('otherLocations');
     // Over the picture ceiling, the step names the ceiling that applied.
     const huge = { ...open, file: { ...open.file, size: 11n * 2n ** 20n, mediaType: 'image/png' } };
     expect((await run(reads(huge, fixture('bytes-inline-verified')))).at(-1)).toMatchObject({
@@ -372,7 +373,7 @@ describe('the Selected item line, the reader capacity and other locations', () =
     expect(autoReadLimit('text/html', undefined, SAVE_DATA_MAX_BYTES)).toBe(PREVIEW_MAX_BYTES);
   });
 
-  it('other locations: an unasked read over 1 MiB turns them off; at 1 MiB and under it passes nothing (unchanged); Try again and "Load it" turn them on', async () => {
+  it('other locations: an unasked read of HTML over 1 MiB turns them off; at 1 MiB and under it passes nothing (unchanged); Try again and "Load it" turn them on', async () => {
     const reader = readerOf();
     const line = { autoMaxBytes: SELECTED_MAX_BYTES };
     const big = reads(sized(PREVIEW_MAX_BYTES + 1n, 'text/html'), verified);
@@ -395,6 +396,42 @@ describe('the Selected item line, the reader capacity and other locations', () =
       (await runWith(saving, reader, { autoMaxBytes: SAVE_DATA_MAX_BYTES, asked: true })).at(-1),
     ).toMatchObject({ phase: 'too-large' });
     expect(saving.readBytes).not.toHaveBeenCalled();
+  });
+
+  it("other locations follow the type's own limit: a picture or a PDF within it passes nothing, in the Selected item and the Wiki; a picture past it, forced, turns them on; text over 1 MiB turns them off", async () => {
+    const reader = readerOf();
+    for (const pane of [{ autoMaxBytes: SELECTED_MAX_BYTES }, {}]) {
+      for (const [size, type] of [
+        [1_400_000n, 'image/jpeg'],
+        [5n * 2n ** 20n, 'image/png'],
+        [9n * 2n ** 20n, 'application/pdf'],
+      ] as const) {
+        const r = reads(sized(size, type), verified);
+        expect((await runWith(r, reader, pane)).at(-1)).not.toHaveProperty('ownOnly');
+        expect(optsOf(r)).not.toHaveProperty('otherLocations');
+      }
+      // The reader's picture setting moves the limit (within the type cap): 5 MiB is past a 2 MiB
+      // setting, so it asks; a 1.5 MiB picture within it passes nothing.
+      const set = { ...pane, imageMaxBytes: 2 * 2 ** 20 };
+      const within = reads(sized(1_500_000n, 'image/png'), verified);
+      await runWith(within, reader, set);
+      expect(optsOf(within)).not.toHaveProperty('otherLocations');
+      const past = reads(sized(5n * 2n ** 20n, 'image/png'), verified);
+      expect((await runWith(past, reader, set)).at(-1)).toMatchObject({ phase: 'too-large' });
+      expect(past.readBytes).not.toHaveBeenCalled();
+    }
+    // Past the picture's limit, "Load it" (forced): other locations on.
+    const forced = reads(sized(11n * 2n ** 20n, 'image/png'), verified);
+    expect((await runWith(forced, reader, { force: true })).at(-1)).toMatchObject({
+      phase: 'read',
+    });
+    expect(optsOf(forced)).toMatchObject({ otherLocations: true });
+    // Text of 1 MiB + 1, read by itself under the Selected item's line: own locations only.
+    const text = reads(sized(PREVIEW_MAX_BYTES + 1n, 'text/plain'), verified);
+    expect(
+      (await runWith(text, reader, { autoMaxBytes: SELECTED_MAX_BYTES })).at(-1),
+    ).toMatchObject({ phase: 'read', ownOnly: true });
+    expect(optsOf(text)).toMatchObject({ otherLocations: false });
   });
 
   it("a superseded selection's read is aborted: the signal readBytes holds fires, and nothing more is shown", async () => {
