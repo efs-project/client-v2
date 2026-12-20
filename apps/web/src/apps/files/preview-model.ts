@@ -38,8 +38,8 @@ export function gateKey(target: PreviewTarget): string {
 /**
  * Largest file a pane reads by itself unless it names its own line (PreviewOptions.autoMaxBytes):
  * what the Wiki's front pages and READMEs read in the background. Bigger files wait for an
- * explicit "Load it". Also the floor under pictures and PDFs (autoReadLimit), and the line past
- * which an unasked read doesn't go looking in other locations (runPreview).
+ * explicit "Load it". Also the floor under pictures and PDFs (autoReadLimit), and the default
+ * line that decides whether an unasked read goes looking in other locations (runPreview).
  */
 export const PREVIEW_MAX_BYTES = 1024n * 1024n;
 
@@ -195,8 +195,9 @@ export type PreviewState =
   | { readonly phase: 'reading'; readonly open: Present }
   /**
    * Read finished. `content` is present only when the bytes are VERIFIED. `ownOnly`: an unasked
-   * read over PREVIEW_MAX_BYTES, which read the file's own locations only (runPreview), so a
-   * failure can offer the other locations as one press.
+   * read of a file larger than the pane would have read by itself before the Selected item's line,
+   * for its type (autoReadLimit with the default line), which read the file's own locations only
+   * (runPreview), so a failure can offer the other locations as one press.
    */
   | {
       readonly phase: 'read';
@@ -370,8 +371,11 @@ export async function runPreview(
   // No maxBytes: the line decides only whether to ask; the reader's own capacity (checked above,
   // the SDK's default) bounds the read itself, so a file read by itself is one "Load it" reads too.
   //
-  // An unasked read over PREVIEW_MAX_BYTES doesn't go looking in other locations: the file's own
-  // locations only (otherLocations: false turns off the digest-list pass, nothing more). This is
+  // An unasked read of a file larger than this pane would have read by itself before the 200 MB
+  // line, for its type (autoReadLimit with the default line: 1 MiB, or a picture's or PDF's own
+  // limit), doesn't go looking in other locations: the file's own locations only
+  // (otherLocations: false turns off the digest-list pass, nothing more). Within that old limit
+  // nothing is passed, exactly as before the line, in every pane. This is
   // an interim measure until the SDK has a per-read transfer budget (sdk-v2 issue 99), and it is
   // not a byte bound: the reader may still try several of the file's own locations, each through
   // several gateways, and a full mismatching answer still costs its download. The client moves to
@@ -380,7 +384,7 @@ export async function runPreview(
   const pressed = force || asked;
   const where: { readonly otherLocations?: boolean } = pressed
     ? { otherLocations: true }
-    : open.file.size > PREVIEW_MAX_BYTES
+    : open.file.size > autoReadLimit(open.file.mediaType, imageMaxBytes)
       ? { otherLocations: false }
       : {};
   const bytes = await reads.readBytes(efs, open.file, {

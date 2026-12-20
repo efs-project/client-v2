@@ -1,5 +1,6 @@
 // What the Selected item reads by itself (docs/design/reads.md): up to 200 MB, or 1 MiB under the
-// browser's Save-Data; an unasked read over 1 MiB doesn't go looking in other locations (an
+// browser's Save-Data; an unasked read of a file larger than the pane read by itself before that
+// line, for its type (1 MiB for text), doesn't go looking in other locations (an
 // interim measure until the SDK has a per-read transfer budget, sdk-v2 issue 99: not a byte bound),
 // and a read for a selection no longer shown is aborted, none of its later attempts starting.
 //
@@ -131,7 +132,7 @@ const other = (hits: readonly Hit[]) => hits.filter((h) => h.url.includes(OTHER)
 const shown = (page: Page) =>
   expect(preview(page).locator('.efs-preview-text')).toContainText('aaaa');
 
-test('an unasked read over 1 MiB fetches from no other location after a mismatch; "Look in other locations" reads them', async ({
+test('an unasked read of a text file over 1 MiB fetches from no other location after a mismatch; "Look in other locations" reads them', async ({
   page,
 }) => {
   const chain = await testChain(
