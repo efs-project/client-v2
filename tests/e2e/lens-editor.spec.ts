@@ -944,3 +944,56 @@ test('an edit made while a Save is being refused: the refusal still shows, over 
   await expect(rows(page)).toHaveCount(2);
   await expect(dialog(page).locator('wa-button.efs-lens-save')).toHaveAttribute('disabled', '');
 });
+
+test('an edit made while a Save is being stored: the editor stays open on it, and a second Save stores it (Issue 228)', async ({
+  page,
+}) => {
+  await serveConfig(page);
+  await serveDeployment(page);
+  await rpcDown(page);
+  await page.goto('./');
+  await booted(page);
+  const [a, b, c, d] = ids(4) as [string, string, string, string];
+  await importLens(page, [a, b, c, d]);
+  await openEditor(page);
+  await expect(rows(page)).toHaveCount(4);
+
+  // A remove, so Save is on; then Save and another remove in one task: the second edit lands
+  // while the first Save is being stored.
+  await press(rows(page).nth(3).locator('wa-button.efs-lens-remove'));
+  await expect(rows(page)).toHaveCount(3);
+  const before = await shown(page).textContent();
+  await page.evaluate(() => {
+    const dialog = document.querySelector('wa-dialog.efs-lens-dialog');
+    // Counts the editor's requests to close (the dialog's open property only changes once its
+    // hide animation ends).
+    const w = window as unknown as { lensHides: number };
+    w.lensHides = 0;
+    dialog?.addEventListener('wa-hide', () => {
+      w.lensHides += 1;
+    });
+    const save = dialog?.querySelector<HTMLElement>('wa-button.efs-lens-save');
+    const remove = dialog?.querySelectorAll<HTMLElement>(
+      'li.efs-lens-row wa-button.efs-lens-remove',
+    )[2];
+    if (!save || !remove) throw new Error('no Save or no remove');
+    save.click(); // press-raw: Save and an edit in one task, which press() can't give
+    remove.click(); // press-raw: the same task as the Save above
+  });
+  // The first Save is stored; the editor stays open on the later edit, and Save is on for it.
+  await expect.poll(() => savedLens(page)).toEqual([a, b, c]);
+  // The chip shows the stored list once the store's result is back in this tab; the editor's
+  // own handling of that result runs in the same turn, so by then it has asked to close or not.
+  await expect(shown(page)).not.toHaveText(before ?? '');
+  expect(
+    await page.evaluate(() => (window as unknown as { lensHides: number }).lensHides),
+    'the editor stays open on the later edit',
+  ).toBe(0);
+  const save = dialog(page).locator('wa-button.efs-lens-save');
+  await expect(rows(page)).toHaveCount(2);
+  await expect(save).not.toHaveAttribute('disabled', '');
+  await expect(dialog(page).locator('.efs-lens-stale')).toHaveCount(0);
+  await press(save);
+  await expect(dialog(page)).not.toHaveAttribute('open', '');
+  expect(await savedLens(page)).toEqual([a, b]);
+});

@@ -340,14 +340,18 @@ export class EfsLensControl extends EfsElement {
     const base = draft.base;
     const result = await this.model.save(base, draft.reset ? undefined : draft.list);
     this.#saving.set(false);
+    const now = this.#draft.get();
     if (result.status === 'SAVED') {
-      this.#close();
+      // An edit made while this Save was stored (the rows stay live during it) is not dropped:
+      // the editor stays open on it, over the view as now stored, so Save is on for what is left.
+      const stored = now && now !== draft && now.base === base ? this.model.base() : undefined;
+      if (now && stored) this.#draft.set({ ...now, base: stored });
+      else this.#close();
       return;
     }
     // Said on the draft the editor holds now while it is still on the base that was refused,
     // whatever its list became meanwhile (the rows stay live during the save); a draft opened
     // again since has a base of its own (open()), so it is left alone.
-    const now = this.#draft.get();
     if (now?.base !== base) return;
     if (result.status === 'STALE') {
       // Nothing written: the draft stays, beside the view as it is now. Save waits for a choice,
