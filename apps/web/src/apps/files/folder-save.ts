@@ -8,7 +8,7 @@
 //   these places until a check finds the save;
 // - once the wallet has answered, the banner owns the save.
 
-import type { Efs, Lens, NameCheck, RecordId } from '@efs/sdk';
+import type { Efs, Hex, Lens, NameCheck, RecordId } from '@efs/sdk';
 import type { DiscardAdvisory, EfsWriter, SequenceOpts, SequenceProgress } from '@efs/sdk/actions';
 import type {
   AddLocationReview,
@@ -40,7 +40,8 @@ import {
 } from '../../platform/settings/model.ts';
 import { hasGateway, publicGatewayNames } from '../../platform/settings/public-gateways.ts';
 import { advisoryMemo, handBack, keepAdvisory, reviewShown } from '../../shell/advisory.ts';
-import { advisoryNote } from '../../shell/advisory-note.ts';
+import { hideOffers, hideWarning } from '../../shell/advisory-hide.ts';
+import { advisoryNote, focusAfterHide } from '../../shell/advisory-note.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import {
   afterDiscard,
@@ -592,6 +593,11 @@ type Phase =
       readonly sent?: NotSent;
       /** Why the last Send stopped before sending (the journal couldn't be read). */
       readonly note?: MessageId;
+      /**
+       * The advisory the SDK listed after a hide pressed in this review before any Send (client
+       * issue 188): newer than the plan's. After a Send, a hide updates `sent.advisory` instead.
+       */
+      readonly advisory?: DiscardAdvisory;
     }
   | { readonly phase: 'unconfirmed' }
   /**
@@ -742,6 +748,12 @@ export class EfsFolderSave extends EfsElement {
   #gasCheck = state<{ readonly plan: Planned; readonly check: GasCheck } | undefined>(undefined);
   /** The review's discarded-attempt line, memoized on the advisory's id (advisory.ts). */
   #advisoryLine = advisoryMemo();
+  /** A hide pressed in the line's help is running (advisory-hide.ts). */
+  #hiding = state(false);
+  /** What the last hide met (busy, refused), for the plan under review and one attempt. */
+  #hideSaid = state<
+    { readonly plan: Planned; readonly planId: Hex; readonly id: MessageId } | undefined
+  >(undefined);
   /** What the wallet or its node answered, while the save still checks the ledger. */
   #answered = state<ReturnType<typeof answerCopy> | undefined>(undefined);
   #controller: AbortController | undefined;
@@ -902,6 +914,47 @@ export class EfsFolderSave extends EfsElement {
       to: pick.folder,
       ...(folders ? { via: pick.via } : {}),
     });
+  }
+
+  /**
+   * "Hide this warning", pressed in the review's line help for one discarded attempt (client issue
+   * 188). Never sends. Done: the review shows the advisory the SDK lists next (never patched
+   * here), Send hands that one back, and this tab's rows are listed again; other tabs see it at
+   * their next listing. Busy or refused: said in the help, and the line stays.
+   */
+  async #hide(planId: Hex): Promise<void> {
+    const s = this.#phase.get();
+    if (s.phase !== 'review' || this.#hiding.get()) return;
+    this.#hiding.set(true);
+    this.#hideSaid.set(undefined);
+    let said: MessageId | undefined;
+    let next: DiscardAdvisory | undefined;
+    try {
+      const done = await hideWarning(s.writer, planId, true);
+      said = done.said;
+      next = done.advisory;
+    } catch (error) {
+      console.error(error);
+      said = 'save.hideFailed';
+    } finally {
+      this.#hiding.set(false);
+    }
+    if (said !== undefined) {
+      this.#hideSaid.set({ plan: s.plan, planId, id: said });
+      return;
+    }
+    void this.host.saving.refresh({ settle: false });
+    const now = this.#phase.get();
+    if (next === undefined || now.phase !== 'review' || now.plan !== s.plan) return;
+    this.#phase.set(
+      now.sent ? { ...now, sent: { ...now.sent, advisory: next } } : { ...now, advisory: next },
+    );
+    await this.updateComplete;
+    const dialog = this.querySelector<HTMLElement>('wa-dialog.efs-folder-save');
+    focusAfterHide(
+      dialog,
+      dialog?.querySelector<HTMLElement>('wa-button[slot="footer"][variant="brand"]'),
+    );
   }
 
   #close(): void {
@@ -4499,7 +4552,8 @@ export class EfsFolderSave extends EfsElement {
             hold?.kind === 'account';
           // The advisory the review shows, its line above Send (never above Prepare again or
           // Connect, which send nothing), and what Send hands back (client issue 188).
-          const advisory = reviewShown(s.plan, sent);
+          const advisory = reviewShown(s.plan, sent, s.advisory);
+          const hideSaid = this.#hideSaid.get();
           const warn =
             s.phase === 'review' && !prepareAgain && hold?.kind !== 'wallet'
               ? this.#advisoryLine(advisory)
@@ -4606,7 +4660,13 @@ export class EfsFolderSave extends EfsElement {
                 ? html`<p slot="footer" class="efs-save-second-fee efs-review-fee">
                     ${t(reviewFeeLine(sent?.outcome) ?? 'save.secondFee')}
                   </p>`
-                : advisoryNote(t, warn, 'folder-review', true)
+                : advisoryNote(t, warn, 'folder-review', true, {
+                    offers: hideOffers(advisory),
+                    working: this.#hiding.get(),
+                    said: hideSaid?.plan === s.plan ? hideSaid : undefined,
+                    locale: this.host.translator.locale,
+                    hide: (planId) => void this.#hide(planId),
+                  })
             }
             <wa-button
               slot="footer"

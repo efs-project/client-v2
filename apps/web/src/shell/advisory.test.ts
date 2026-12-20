@@ -138,6 +138,12 @@ describe('where the shown advisory comes from, and what is kept', () => {
     expect(reviewShown({ advisory: NONE }, {})).toBe(NONE);
     expect(reviewShown({ advisory: NONE }, { advisory: ACTIVE })).toBe(ACTIVE);
   });
+
+  it('a read after a hide before any send outranks the plan, and a send since outranks it', () => {
+    expect(reviewShown({ advisory: ACTIVE }, undefined, NONE)).toBe(NONE);
+    expect(reviewShown({ advisory: ACTIVE }, {}, NONE)).toBe(NONE);
+    expect(reviewShown({ advisory: NONE }, { advisory: ACTIVE }, NONE)).toBe(ACTIVE);
+  });
 });
 
 describe('the handback', () => {

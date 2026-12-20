@@ -34,7 +34,8 @@ import { markEach } from '../../platform/marks.ts';
 import { onLocalChain } from '../../platform/settings/model.ts';
 import { plannerLens } from '../../session/lens-everyone.ts';
 import { advisoryMemo, handBack, keepAdvisory, reviewShown } from '../../shell/advisory.ts';
-import { advisoryNote } from '../../shell/advisory-note.ts';
+import { hideOffers, hideWarning } from '../../shell/advisory-hide.ts';
+import { advisoryNote, focusAfterHide } from '../../shell/advisory-note.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import {
   afterDiscard,
@@ -132,6 +133,11 @@ type Phase =
       readonly plan: Planned;
       readonly writer: EfsWriter;
       readonly sent?: NotSent;
+      /**
+       * The advisory the SDK listed after a hide pressed in this review before any Send (client
+       * issue 188): newer than the plan's. After a Send, a hide updates `sent.advisory` instead.
+       */
+      readonly advisory?: DiscardAdvisory;
     }
   | {
       readonly phase: 'sending';
@@ -271,6 +277,12 @@ export class EfsFileEditor extends EfsElement {
   #gasCheck = state<{ readonly plan: Planned; readonly check: GasCheck } | undefined>(undefined);
   /** The review's discarded-attempt line, memoized on the advisory's id (advisory.ts). */
   #advisoryLine = advisoryMemo();
+  /** A hide pressed in the line's help is running (advisory-hide.ts). */
+  #hiding = state(false);
+  /** What the last hide met (busy, refused), for the plan under review and one attempt. */
+  #hideSaid = state<
+    { readonly plan: Planned; readonly planId: Hex; readonly id: MessageId } | undefined
+  >(undefined);
   #gasAbort: AbortController | undefined;
   /** A held save's twin the saves don't list, as its attempt last read (#checkTwin). */
   #twinChecked = state<
@@ -891,6 +903,47 @@ export class EfsFileEditor extends EfsElement {
    * Cancel in the review: a save that was started but never sent is dropped quietly. A RESPLIT
    * ask is answered "Not now" instead: nothing is cancelled, the save stays.
    */
+  /**
+   * "Hide this warning", pressed in the review's line help for one discarded attempt (client issue
+   * 188). Never sends. Done: the review shows the advisory the SDK lists next (never patched
+   * here), Send hands that one back, and this tab's rows are listed again; other tabs see it at
+   * their next listing. Busy or refused: said in the help, and the line stays.
+   */
+  async #hide(planId: Hex): Promise<void> {
+    const s = this.#phase.get();
+    if (s.phase !== 'review' || this.#hiding.get()) return;
+    this.#hiding.set(true);
+    this.#hideSaid.set(undefined);
+    let said: MessageId | undefined;
+    let next: DiscardAdvisory | undefined;
+    try {
+      const done = await hideWarning(s.writer, planId, true);
+      said = done.said;
+      next = done.advisory;
+    } catch (error) {
+      console.error(error);
+      said = 'save.hideFailed';
+    } finally {
+      this.#hiding.set(false);
+    }
+    if (said !== undefined) {
+      this.#hideSaid.set({ plan: s.plan, planId, id: said });
+      return;
+    }
+    void this.host.saving.refresh({ settle: false });
+    const now = this.#phase.get();
+    if (next === undefined || now.phase !== 'review' || now.plan !== s.plan) return;
+    this.#phase.set(
+      now.sent ? { ...now, sent: { ...now.sent, advisory: next } } : { ...now, advisory: next },
+    );
+    await this.updateComplete;
+    const dialog = this.querySelector<HTMLElement>('wa-dialog.efs-edit-review');
+    focusAfterHide(
+      dialog,
+      dialog?.querySelector<HTMLElement>('wa-button[slot="footer"][variant="brand"]'),
+    );
+  }
+
   #cancelReview(): void {
     const s = this.#phase.get();
     if (s.phase === 'sending') return;
@@ -1110,8 +1163,9 @@ export class EfsFileEditor extends EfsElement {
     const reviewFee = reviewFeeLine(sent?.outcome);
     // The advisory the review shows, its line above Send (never above Prepare again, which sends
     // nothing), and what Send hands back (client issue 188).
-    const advisory = reviewShown(s.plan, sent);
+    const advisory = reviewShown(s.plan, sent, s.phase === 'review' ? s.advisory : undefined);
     const warn = s.phase === 'review' && !prepareAgain ? this.#advisoryLine(advisory) : undefined;
+    const hideSaid = this.#hideSaid.get();
     const nonce = nonceShown(sent?.outcome, this.host.saving.saves.get());
     // No Web Locks: the SDK's journal can't coordinate saves across tabs, so nothing is sent.
     const refused = saveRefused(this.host);
@@ -1295,7 +1349,13 @@ export class EfsFileEditor extends EfsElement {
         // was discarded (a new save), or Send again after another's was (it may still land).
         reviewFee && s.phase === 'review'
           ? html`<p slot="footer" class="efs-save-second-fee efs-review-fee">${t(reviewFee)}</p>`
-          : advisoryNote(t, warn, 'edit-review', true)
+          : advisoryNote(t, warn, 'edit-review', true, {
+              offers: hideOffers(advisory),
+              working: this.#hiding.get(),
+              said: hideSaid?.plan === s.plan ? hideSaid : undefined,
+              locale: this.host.translator.locale,
+              hide: (planId) => void this.#hide(planId),
+            })
       }
       <wa-button
         slot="footer"

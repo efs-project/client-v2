@@ -40,6 +40,7 @@ import { createScope } from '../platform/scope.ts';
 import { state } from '../state/signals.ts';
 import en from '../ui/messages/en.json' with { type: 'json' };
 import { advisoryLine, advisoryOf, handBack } from './advisory.ts';
+import { hiddenWarnings, hideOffers, hideWarning } from './advisory-hide.ts';
 import { afterDiscard, discardHolder } from './discard.ts';
 import type { ReaderState } from './reader-state.ts';
 import {
@@ -1166,6 +1167,87 @@ describe('the advisory: the line above a paying press, from the SDK in every tab
     await expect(
       writer.resume(mine.sequenceId, { settleMs: 0, reviewedAdvisory: theirs }),
     ).rejects.toMatchObject({ code: 'MISUSE' });
+    expect(w.requests).toBe(0);
+  });
+});
+
+/**
+ * "Hide this warning" and its restore (client issue 188, Codex's shape), with the real SDK over one
+ * memory store: the hide is per attempt, the line follows the advisory the SDK lists next in every
+ * session (never patched by the client), and a press still counts a hidden attempt.
+ */
+describe('hiding a discarded warning, and turning it back on', () => {
+  it('hide: the line goes in this session and a second one; the press still counts it; restore: the line comes back', async () => {
+    const inner = memoryJournal();
+    const w = wallet();
+    const writer = await writerOver({ ...inner } as Journal, w);
+    const b = word(0xd1d);
+    await inner.put(damagedAttempt(b));
+    const mine = save();
+    await inner.putSequence(mine);
+    const { s } = session({ ...inner } as Journal);
+    const second = session({ ...inner } as Journal);
+    await until(() => seen(s, mine.sequenceId) !== undefined, 'tab 1 lists the save');
+    await until(() => seen(second.s, mine.sequenceId) !== undefined, 'tab 2 lists the save');
+    expect((await discardHolder(writer, b)).status).toBe('discarded');
+    const line = (x: ReturnType<typeof session>['s']) =>
+      rowOffer(saveOutcome(listedProgress(x, mine.sequenceId)), rowAdvisory(x, mine.sequenceId))
+        .line;
+    for (const x of [s, second.s]) expect(await x.refresh({ settle: false })).toBe('read');
+    expect(line(s)).toBe('save.advisoryActive');
+    expect(line(second.s)).toBe('save.advisoryActive');
+    // Offered for the one attempt whose warning shows and whose record proves nothing.
+    const before = rowAdvisory(s, mine.sequenceId);
+    expect(hideOffers(before).map((x) => x.planId)).toEqual([b]);
+    expect(hiddenWarnings(before)).toEqual([]);
+
+    // Hide: the SDK's next advisory, read after it, shows nothing; nothing patched by the client.
+    const hidden = await hideWarning(writer, b, true);
+    expect(hidden.said).toBeUndefined();
+    expect(hidden.advisory?.active).toEqual([]);
+    expect(hidden.advisory?.id).not.toBe(before?.id);
+    // The rows keep the line they were given until their next listing (never patched) ...
+    expect(line(s)).toBe('save.advisoryActive');
+    // ... which drops it, in this session and in the second one.
+    for (const x of [s, second.s]) expect(await x.refresh({ settle: false })).toBe('read');
+    expect(line(s)).toBeUndefined();
+    expect(line(second.s)).toBeUndefined();
+    // The press still counts it: still at risk, and acknowledged by what the row hands back.
+    const after = rowAdvisory(second.s, mine.sequenceId);
+    expect(after?.risk).toBe('UNKNOWN');
+    expect(
+      after?.attempts.map((x) => [x.planId, x.collision.state, x.hidden !== undefined]),
+    ).toEqual([[b, 'UNKNOWN', true]]);
+    expect(hideOffers(after)).toEqual([]);
+    expect(hiddenWarnings(after).map((x) => x.planId)).toEqual([b]);
+
+    // Hidden again: SHOWN/HIDDEN is idempotent, nothing said.
+    expect((await hideWarning(writer, b, true)).said).toBeUndefined();
+
+    // Restore (Settings → Data): the line comes back at the next listing, everywhere.
+    const shown = await hideWarning(writer, b, false);
+    expect(shown.said).toBeUndefined();
+    expect(shown.advisory?.active).toEqual([b]);
+    for (const x of [s, second.s]) expect(await x.refresh({ settle: false })).toBe('read');
+    expect(line(s)).toBe('save.advisoryActive');
+    expect(line(second.s)).toBe('save.advisoryActive');
+    expect(hiddenWarnings(rowAdvisory(s, mine.sequenceId))).toEqual([]);
+    expect(w.requests).toBe(0);
+  });
+
+  it('the SDK refuses what may not be hidden, and the line stays: not discarded, not in this journal', async () => {
+    const inner = memoryJournal();
+    const w = wallet();
+    const writer = await writerOver({ ...inner } as Journal, w);
+    const b = word(0xd1e);
+    await inner.put(damagedAttempt(b));
+    // Not discarded yet: INVALID.
+    expect(await hideWarning(writer, b, true)).toEqual({ said: 'save.hideRefused' });
+    // Not in this journal: NOT_IN_JOURNAL.
+    expect(await hideWarning(writer, word(0xd1f), true)).toEqual({ said: 'save.hideRefused' });
+    expect(await hideWarning(writer, word(0xd1f), false)).toEqual({
+      said: 'settings.data.hidden.refused',
+    });
     expect(w.requests).toBe(0);
   });
 });

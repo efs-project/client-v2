@@ -13,9 +13,8 @@
 // An onProgress snapshot carries none, and a missing advisory never means NONE: the last one
 // given is kept.
 //
-// Hiding a warning (writer.hideDiscardWarning) is deferred. The client has no save history where a
-// hidden warning could be turned back on, so it offers no hide. An attempt whose record proves
-// nothing therefore keeps its line until the SDK clears it.
+// "Hide this warning" (writer.hideDiscardWarning) is offered in the line's help for each attempt
+// whose record proves nothing, and turned back on in Settings under Data (advisory-hide.ts).
 
 import type { DiscardAdvisory, SequenceOpts, SequenceProgress } from '@efs/sdk/actions';
 
@@ -83,10 +82,14 @@ export function handBack(opts: SequenceOpts, shown: DiscardAdvisory | undefined)
   return shown === undefined ? opts : { ...opts, reviewedAdvisory: shown };
 }
 
-/** The advisory a review shows: the last a send of it answered with, else its plan's. */
+/**
+ * The advisory a review shows: the last a send of it answered with (or a read after a hide or a
+ * Discard since), else the one read after a hide before any send (`own`), else its plan's.
+ */
 export function reviewShown(
   plan: { readonly advisory?: DiscardAdvisory },
   sent: { readonly advisory?: DiscardAdvisory } | undefined,
+  own?: DiscardAdvisory,
 ): DiscardAdvisory | undefined {
-  return sent?.advisory ?? plan.advisory;
+  return sent?.advisory ?? own ?? plan.advisory;
 }

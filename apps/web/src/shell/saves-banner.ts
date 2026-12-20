@@ -24,7 +24,8 @@ import { tRich } from '../ui/rich.ts';
 import { txHashLine } from '../ui/tx-hash.ts';
 import { labelParts, labelText } from '../ui/visible-text.ts';
 import { type AdvisoryLine, advisoryLine, handBack } from './advisory.ts';
-import { advisoryNote } from './advisory-note.ts';
+import { hideOffers, hideWarning } from './advisory-hide.ts';
+import { advisoryNote, focusAfterHide } from './advisory-note.ts';
 import { DISCARD_IDLE, discardConfirm, discardHolder } from './discard.ts';
 import type { DraftStore } from './drafts.ts';
 import { type Drive, type ElsewhereLine, elsewhereLines } from './drives.ts';
@@ -203,6 +204,15 @@ export class EfsSavesBanner extends EfsElement {
   /** What the wallet or its node answered while this save still checks the ledger. */
   #answered = state<ReturnType<typeof answerCopy> | undefined>(undefined);
   #notices = state<ReadonlyMap<string, RowNotice>>(new Map());
+  /** The row (lowercase id) whose line's "Hide this warning" is running (advisory-hide.ts). */
+  #hiding = state<string | undefined>(undefined);
+  /**
+   * What a row's last hide met (busy, refused), by lowercase id, about one attempt: drawn in the
+   * line's help only while a hide is still offered for that attempt (advisory-note.ts).
+   */
+  #hideSaid = state<ReadonlyMap<string, { readonly planId: Hex; readonly id: MessageId }>>(
+    new Map(),
+  );
   /**
    * Saves whose Continue found their record damaged (sdk-v2 a03ba84), in this tab: said as such,
    * never offered again, and Stop reads Discard (PM, 2026-11-27).
@@ -664,6 +674,58 @@ export class EfsSavesBanner extends EfsElement {
   }
 
   /**
+   * "Hide this warning", pressed in a row's line help for one discarded attempt (client issue 188).
+   * Never sends. Done: the saves are listed again from the journal, and the row's line is the
+   * advisory the SDK lists next (never patched here); other tabs see it at their next listing.
+   * Busy or refused: said in the help, and the line stays.
+   */
+  async #hide(p: SequenceProgress, planId: Hex): Promise<void> {
+    const id = p.sequenceId.toLowerCase();
+    if (this.#hiding.get() !== undefined || this.#busy.get() !== undefined) return;
+    const ready = this.writer.availability.get();
+    if (ready.status !== 'READY') {
+      this.dispatchEvent(new CustomEvent(REQUEST_WALLET_EVENT, { bubbles: true, composed: true }));
+      return;
+    }
+    if (ready.account.toLowerCase() !== p.account.toLowerCase()) {
+      this.#notice(p.sequenceId, { kind: 'other-account' });
+      return;
+    }
+    const forget = () => {
+      const next = new Map(this.#hideSaid.get());
+      next.delete(id);
+      this.#hideSaid.set(next);
+    };
+    forget();
+    this.#hiding.set(id);
+    let said: MessageId | undefined;
+    try {
+      // Claimed through the save, as every press is: this tab's check of it leaves the account's
+      // lock alone meanwhile, so it can't answer the press BUSY.
+      const done = await this.saves.advance(p.sequenceId, async () => {
+        const writer = await this.writer.writer();
+        return writer ? hideWarning(writer, planId, true) : undefined;
+      });
+      said = done?.said;
+    } catch (error) {
+      console.error(error);
+      said = 'save.hideFailed';
+    } finally {
+      this.#hiding.set(undefined);
+    }
+    if (said !== undefined) {
+      this.#hideSaid.set(new Map(this.#hideSaid.get()).set(id, { planId, id: said }));
+      return;
+    }
+    await this.saves.refresh({ settle: false });
+    await this.updateComplete;
+    const row = [...this.querySelectorAll<HTMLElement>('.efs-save')].find(
+      (r) => r.dataset.sequence?.toLowerCase() === id,
+    );
+    focusAfterHide(row, row?.querySelector<HTMLElement>('.efs-save-actions wa-button'));
+  }
+
+  /**
    * "Review changes": stop the old save, then bring the person's edit back on the current file.
    * If they have since started a different unsaved edit of that file, ask first (`replace`):
    * bringing this one back replaces it.
@@ -951,7 +1013,17 @@ export class EfsSavesBanner extends EfsElement {
           // actions, outside the text's clamp: seen before any press (PM, 2026-12-19).
           fee
             ? html`<div class="efs-save-ask">
-                ${feeAt === 'row' ? feeWords : advisoryNote(t, warn, p.sequenceId.toLowerCase())}
+                ${
+                  feeAt === 'row'
+                    ? feeWords
+                    : advisoryNote(t, warn, p.sequenceId.toLowerCase(), false, {
+                        offers: hideOffers(shown),
+                        working: this.#hiding.get() !== undefined,
+                        said: this.#hideSaid.get().get(p.sequenceId.toLowerCase()),
+                        locale: this.translator.locale,
+                        hide: (planId) => void this.#hide(p, planId),
+                      })
+                }
                 ${unresolved ? this.#checkWallet(p, t) : nothing}${about}
               </div>`
             : nothing

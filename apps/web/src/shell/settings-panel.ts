@@ -2,7 +2,9 @@
 // shell (conserved System Chrome), not of any app. Every change goes through OsState's
 // compare-and-set save; the result is announced politely, never by a native dialog.
 
+import type { Hex } from '@efs/sdk';
 import { forgetLastSeen } from '../platform/last-seen-forget.ts';
+import { createScope, type OwnerScope } from '../platform/scope.ts';
 import { CARRIERS, type Carrier, GATEWAY_LIST } from '../platform/settings/carriers.ts';
 import {
   COLOR_MODES,
@@ -22,6 +24,7 @@ import {
   type UserSettings,
 } from '../platform/settings/model.ts';
 import type { SaveResult } from '../platform/settings/store.ts';
+import { effect } from '../state/effect.ts';
 import { state } from '../state/signals.ts';
 import { EfsElement, html, nothing } from '../ui/element.ts';
 import { help } from '../ui/help.ts';
@@ -29,11 +32,15 @@ import type { MessageId, MessageValues, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { tRich } from '../ui/rich.ts';
 import { labelParts, labelText } from '../ui/visible-text.ts';
+import { hiddenWarnings, hideWarning } from './advisory-hide.ts';
 import { RULE_MESSAGES } from './endpoint-list.ts';
+import { type HiddenView, hiddenBefore, hiddenKey, readHidden } from './hidden-warnings.ts';
 import type { OsState } from './os-state.ts';
 import { readFloorReset } from './read-floor.ts';
 import type { ReaderSession } from './reader-state.ts';
 import { issuePlace } from './settings-issues.ts';
+import { shortAccount } from './wallet-state.ts';
+import type { WriterSession } from './writer-state.ts';
 
 /** Each carrier's gateway list heading in Settings (carriers.ts). */
 const GATEWAYS_HEADING = {
@@ -118,9 +125,15 @@ export class EfsSettingsPanel extends EfsElement {
   static override properties = {
     os: { attribute: false },
     reader: { attribute: false },
+    writer: { attribute: false },
+    restored: { attribute: false },
     translator: { attribute: false },
   };
   declare os: OsState;
+  /** The tab's writer session: Data's hidden warnings are read for its connected account. */
+  declare writer: WriterSession | undefined;
+  /** A warning was turned back on: the shell lists the saves again (their rows show it). */
+  declare restored: (() => void) | undefined;
   declare reader: ReaderSession;
   declare translator: Translator;
 
@@ -130,10 +143,82 @@ export class EfsSettingsPanel extends EfsElement {
   #forgot = state<'forgotten' | 'failed' | undefined>(undefined);
   #release = state<ReleaseState>({ kind: 'idle' });
   #releaseAbort: AbortController | undefined;
+  /** The drawer is open: hidden warnings are read only then (no writer is made otherwise). */
+  #drawerOpen = state(false);
+  /** Data → Hidden warnings, for the connected account on the network in view. */
+  #hidden = state<HiddenView>({ kind: 'loading' });
+  /** What the last read was for (hiddenKey); a different key reads again. */
+  #hiddenFor: string | undefined;
+  /** The warning being turned back on. */
+  #restoring = state<Hex | undefined>(undefined);
+  /** What the last "Turn back on" met (busy, refused, failed), for one attempt. */
+  #restoreSaid = state<{ readonly planId: Hex; readonly id: MessageId } | undefined>(undefined);
+  #scope: OwnerScope | undefined;
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.#scope = createScope();
+    // Read while the drawer is open, again when the account or network changes under it.
+    effect(this.#scope, () => {
+      if (!this.#drawerOpen.get() || this.writer === undefined) return;
+      const available = this.writer.availability.get();
+      const n = this.os.network.get();
+      const network = 'network' in n ? n.network.definition.id : undefined;
+      queueMicrotask(() => this.#readHidden(available, network));
+    });
+  }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.#releaseAbort?.abort();
+    this.#scope?.dispose();
+  }
+
+  #readHidden(available: Parameters<typeof hiddenBefore>[0], network: string | undefined): void {
+    const before = hiddenBefore(available);
+    if (before !== undefined) {
+      this.#hiddenFor = undefined;
+      this.#hidden.set(before);
+      return;
+    }
+    const key = hiddenKey(available, network);
+    if (key === undefined || key === this.#hiddenFor) return;
+    this.#hiddenFor = key;
+    this.#hidden.set({ kind: 'loading' });
+    this.#restoreSaid.set(undefined);
+    const account = available.status === 'READY' ? available.account : '';
+    void (async () => {
+      const writer = await this.writer?.writer().catch(() => undefined);
+      const view = await readHidden(writer, account);
+      if (this.#hiddenFor === key) this.#hidden.set(view);
+    })();
+  }
+
+  /** "Turn back on": the SDK shows the warning again; the list is its advisory read after. */
+  async #restore(planId: Hex): Promise<void> {
+    const shown = this.#hidden.get();
+    if (shown.kind !== 'ready' || this.#restoring.get() !== undefined) return;
+    const key = this.#hiddenFor;
+    this.#restoring.set(planId);
+    this.#restoreSaid.set(undefined);
+    let said: MessageId | undefined;
+    try {
+      const writer = await this.writer?.writer();
+      if (writer === undefined) said = 'settings.data.hidden.failed';
+      else {
+        const done = await hideWarning(writer, planId, false);
+        said = done.said;
+        if (done.advisory && this.#hiddenFor === key)
+          this.#hidden.set({ kind: 'ready', account: shown.account, advisory: done.advisory });
+      }
+    } catch (error) {
+      console.error(error);
+      said = 'settings.data.hidden.failed';
+    } finally {
+      this.#restoring.set(undefined);
+    }
+    if (said !== undefined) this.#restoreSaid.set({ planId, id: said });
+    else this.restored?.();
   }
 
   /** The manifest is fetched only when someone opens settings, never at boot. */
@@ -158,6 +243,9 @@ export class EfsSettingsPanel extends EfsElement {
     const drawer = this.querySelector<HTMLElement & { open: boolean }>('wa-drawer');
     if (!drawer) return;
     drawer.open = true;
+    // Each opening reads the hidden warnings afresh (another tab may have hidden one since).
+    this.#hiddenFor = undefined;
+    this.#drawerOpen.set(true);
     this.#loadRelease();
     drawer.addEventListener(
       'wa-after-show',
@@ -655,6 +743,7 @@ export class EfsSettingsPanel extends EfsElement {
         )}
       </p>
       ${info.sharedGateway ? nothing : this.#cache(t)}
+      ${info.sharedGateway ? nothing : this.#hiddenWarnings(t)}
       <div class="wa-cluster wa-gap-xs">
         <wa-button size="s" @click=${() => this.#export()}
           ><span slot="start">${appIcon('download')}</span>${t('settings.data.export')}</wa-button
@@ -738,6 +827,81 @@ export class EfsSettingsPanel extends EfsElement {
     </div>`;
   }
 
+  /**
+   * "Hidden warnings (N)": each discarded transaction whose warning the person hid, for the
+   * connected account on this network, with "Turn back on" (client issue 188).
+   */
+  #hiddenWarnings(t: Translator['t']) {
+    const view = this.#hidden.get();
+    if (view.kind === 'off') return nothing;
+    const list = view.kind === 'ready' ? hiddenWarnings(view.advisory) : [];
+    const n = this.os.network.get();
+    const network = 'network' in n ? n.network.definition.label : undefined;
+    // With seconds: two discards (each its own press) never read alike.
+    const when = new Intl.DateTimeFormat(this.translator.locale, {
+      dateStyle: 'medium',
+      timeStyle: 'medium',
+    });
+    const restoring = this.#restoring.get();
+    const said = this.#restoreSaid.get();
+    const words =
+      view.kind === 'no-wallet'
+        ? 'settings.data.hidden.noWallet'
+        : view.kind === 'wrong-chain'
+          ? 'settings.data.hidden.wrongChain'
+          : view.kind === 'unavailable'
+            ? 'settings.data.hidden.unavailable'
+            : undefined;
+    return html`<div class="wa-stack wa-gap-xs efs-hidden-warnings">
+      <div class="efs-with-help efs-settings-heading">
+        <h4>
+          ${
+            view.kind === 'ready'
+              ? t('settings.data.hidden.heading', { count: list.length })
+              : t('settings.data.hidden.title')
+          }
+        </h4>
+        ${help(
+          t,
+          'efs-help-hidden-warnings',
+          t('settings.data.hidden.about'),
+          html`<p>${t('settings.data.hidden.help')}</p>`,
+        )}
+      </div>
+      ${words ? html`<p class="efs-quiet">${t(words)}</p>` : nothing}
+      ${
+        view.kind === 'ready' && network !== undefined
+          ? html`<p class="efs-quiet efs-hidden-for">
+              ${t('settings.data.hidden.for', { account: shortAccount(view.account), network })}
+            </p>`
+          : nothing
+      }
+      ${
+        list.length > 0
+          ? html`<ul class="wa-stack wa-gap-xs efs-hidden-list">
+              ${list.map(
+                (a) => html`<li class="efs-hidden-item" data-plan=${a.planId.toLowerCase()}>
+                  <span>${t('settings.data.hidden.item', { at: when.format(a.discardedAt) })}</span>
+                  <wa-button
+                    size="s"
+                    appearance="outlined"
+                    class="efs-hidden-show"
+                    ?loading=${restoring?.toLowerCase() === a.planId.toLowerCase()}
+                    ?disabled=${restoring !== undefined}
+                    @click=${() => void this.#restore(a.planId)}
+                    >${t('settings.data.hidden.show')}</wa-button
+                  >
+                </li>`,
+              )}
+            </ul>`
+          : nothing
+      }
+      <p class="efs-quiet efs-hidden-said" role="status">
+        ${said && list.some((a) => a.planId.toLowerCase() === said.planId.toLowerCase()) ? t(said.id) : nothing}
+      </p>
+    </div>`;
+  }
+
   #about() {
     const t = this.translator.t.bind(this.translator);
     const release = this.#release.get();
@@ -770,7 +934,15 @@ export class EfsSettingsPanel extends EfsElement {
   override render() {
     const t = this.translator.t.bind(this.translator);
     const notice = this.#notice.get();
-    return html`<wa-drawer label=${t('settings.title')} placement="end" light-dismiss class="efs-settings">
+    return html`<wa-drawer
+      label=${t('settings.title')}
+      placement="end"
+      light-dismiss
+      class="efs-settings"
+      @wa-after-hide=${(e: Event) => {
+        if (e.target === e.currentTarget) this.#drawerOpen.set(false);
+      }}
+    >
       <div class="wa-stack wa-gap-xl">
         <p class="wa-visually-hidden" role="status" aria-live="polite">${notice ? t(notice) : ''}</p>
         ${

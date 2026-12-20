@@ -1049,6 +1049,9 @@ export class EfsShell extends EfsElement {
     { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
   );
 
+  /** A hidden warning was turned back on in Settings: the saves are listed again (journal only). */
+  #restoredWarning = () => void this.saves.refresh({ settle: false });
+
   #saving(): AppHost['saving'] {
     const saves = this.saves;
     return {
@@ -1345,6 +1348,8 @@ export class EfsShell extends EfsElement {
       <efs-settings-panel
         .os=${this.os}
         .reader=${this.reader}
+        .writer=${this.writer}
+        .restored=${this.#restoredWarning}
         .translator=${this.translator}
       ></efs-settings-panel>`;
   }

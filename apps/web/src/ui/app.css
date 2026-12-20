@@ -1342,6 +1342,9 @@ audio.efs-preview-media {
 .efs-help-body {
   display: grid;
   gap: var(--wa-space-xs);
+  /* A run with no break in it (a long translation, an address) wraps inside the popover rather
+     than widen it past a 320 px window (WCAG 1.4.10). */
+  overflow-wrap: anywhere;
   font-size: var(--wa-font-size-s);
   font-weight: var(--wa-font-weight-body);
   line-height: var(--wa-line-height-normal);
@@ -2027,6 +2030,52 @@ efs-saves-banner {
     flex: 1 1 auto;
     min-inline-size: 0;
   }
+}
+
+/* "Hide this warning" in the line's help: a button per attempt, whose label (with the discard's
+   time when there are several) wraps inside the popover rather than widen it at 320 px. */
+.efs-advisory-hide {
+  inline-size: 100%;
+
+  &::part(base) {
+    block-size: auto;
+    min-block-size: var(--wa-form-control-height);
+  }
+
+  &::part(label) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start;
+  }
+}
+
+.efs-advisory-hide-said:empty {
+  display: none;
+}
+
+/* Settings → Data → Hidden warnings: one row per hidden warning, its time first and "Turn back
+   on" at its end, wrapping under it when the row is narrow (320 px, a long translation). */
+.efs-hidden-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.efs-hidden-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-space-2xs) var(--wa-space-s);
+
+  & > span {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.efs-hidden-said:empty {
+  display: none;
 }
 
 /* A row with help and no ask (no cross-context saving): the help beside the message box, in a
