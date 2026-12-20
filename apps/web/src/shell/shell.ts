@@ -23,7 +23,6 @@ import {
   type FolderViewOptions,
   readPlainViews,
   realmOf,
-  withMyLens,
 } from '../platform/settings/model.ts';
 import {
   storedGateways,
@@ -50,15 +49,8 @@ import { communityLinks } from './community-links.ts';
 import type { DraftStore } from './drafts.ts';
 import { type Drive, drivesOf, elsewhereLines, sameDrives } from './drives.ts';
 import type { EfsLensControl, LensControlModel } from './lens-control.ts';
-import {
-  addTo,
-  insertAt,
-  lensCap,
-  ownList,
-  removeFrom,
-  sameList,
-  viewSource,
-} from './lens-state.ts';
+import { createLensEdits, type LensEdits, type QuickResult } from './lens-edits.ts';
+import { lensCap, ownList, sameList, viewSource } from './lens-state.ts';
 import { OPEN_SETTINGS_EVENT } from './network-indicator.ts';
 import type { OsState } from './os-state.ts';
 import type { PaneWidths } from './pane-host.ts';
@@ -728,19 +720,34 @@ export class EfsShell extends EfsElement {
     { equals: (a, b) => (a && b ? sameList(a, b) : a === b) },
   );
 
-  /** Saves the person's own view for the network in view (undefined: back to this site's). */
-  #saveLens = async (list: readonly string[] | undefined): Promise<'SAVED' | 'FAILED'> => {
-    const now = this.os.network.get();
-    if (!('network' in now)) return 'FAILED';
-    const id = now.network.definition.id;
-    try {
-      const result = await this.os.updateSettings((s) => withMyLens(s, id, list));
-      return result.status === 'SAVED' ? 'SAVED' : 'FAILED';
-    } catch (error) {
-      console.error(error);
-      return 'FAILED';
-    }
-  };
+  /** Changes to the person's own view: quick Add and Remove, Undo, the editor's Save (lens-edits.ts). */
+  #lensEdits: LensEdits = createLensEdits({
+    update: (change) => this.os.updateSettings(change),
+    settings: () => this.os.settings.get(),
+    scope: () => {
+      const now = this.os.network.get();
+      if (!('network' in now)) return undefined;
+      return { network: now.network.definition.id, deployment: now.network.definition.deployment };
+    },
+    deploymentOf: (id) => {
+      const config = this.os.config.get();
+      return config.status === 'OK'
+        ? config.config.networks.find((n) => n.id === id)?.deployment
+        : undefined;
+    },
+    inherited: () => {
+      const s = this.reader.state.get();
+      if ('siteLens' in s && s.siteLens) return s.siteLens;
+      // The session reads this site's view itself while the person has no list of their own.
+      return this.#myLens.get()
+        ? undefined
+        : this.#lensEfs.get()?.lens.default.principals.map((p) => p.toLowerCase());
+    },
+    cap: () => {
+      const efs = this.#lensEfs.get();
+      return efs ? lensCap(efs.deployment.limits.maxLensPrincipals) : undefined;
+    },
+  });
 
   /** What the location row's view control reads and does (shell/lens-control.ts). */
   #lensModel: LensControlModel = {
@@ -774,7 +781,12 @@ export class EfsShell extends EfsElement {
       return slot?.status === 'ready' ? slot.mount.lensView?.get() : undefined;
     }),
     tabOnly: () => this.hosting?.shared === true,
-    save: (list) => this.#saveLens(list),
+    save: async (list) => {
+      const base = this.#lensEdits.base();
+      if (!base) return 'FAILED';
+      const result = await this.#lensEdits.save(base, list);
+      return result.status === 'SAVED' ? 'SAVED' : 'FAILED';
+    },
     openLink: (link) => {
       const realm = this.#realm.get();
       if (realm) this.#go(formatRealmRoute(realm, link));
@@ -818,58 +830,39 @@ export class EfsShell extends EfsElement {
     this.#say([{ sequenceId: 'view-notice', words, urgent: false }]);
   }
 
-  /** The person's view with `principal` put back at `at` (Undo after a remove). */
-  async #restoreTo(principal: string, at: number): Promise<'SAVED' | 'FAILED' | 'FULL'> {
-    const list = this.#lensList.get();
-    const efs = this.#lensEfs.get();
-    if (!list || !efs) return 'FAILED';
-    const check = insertAt(list, principal, at, lensCap(efs.deployment.limits.maxLensPrincipals));
-    if (check.status === 'DUPLICATE') return 'SAVED';
-    if (check.status === 'FULL') {
-      this.#openLens();
-      return 'FULL';
-    }
-    return this.#saveLens(check.list);
-  }
-
   /** "Add to my view" and "Remove from my view", as apps offer them (AppHost.lens). */
   #lensHost(): AppHost['lens'] {
     const t = this.translator.t.bind(this.translator);
-    const add: AppHost['lens']['add'] = async (principal, name) => {
-      const list = this.#lensList.get();
-      const efs = this.#lensEfs.get();
-      if (!list || !efs) return 'FAILED';
-      // The reader's own limit, from the SDK (64 unless the deployment names fewer).
-      const check = addTo(list, principal, lensCap(efs.deployment.limits.maxLensPrincipals));
-      if (check.status === 'DUPLICATE') return 'SAVED';
-      if (check.status === 'FULL') {
+    const said = (
+      result: QuickResult,
+      words: string | undefined,
+      icon: ViewNotice['icon'],
+    ): 'SAVED' | 'FAILED' | 'FULL' => {
+      if (result.status === 'FULL' || result.status === 'LAST') {
+        // FULL: the editor says the cap. LAST: the last account out would leave an empty list
+        // (everyone), which can't be read yet: the editor opens to say so, with Reset.
         this.#openLens();
-        return 'FULL';
+        return result.status === 'FULL' ? 'FULL' : 'FAILED';
       }
-      const saved = await this.#saveLens(check.list);
-      if (saved === 'SAVED' && name !== undefined)
-        this.#noticeView(t('lens.added', { name: labelText(name) }), 'user-plus', () =>
-          remove(principal),
-        );
-      return saved;
+      if (result.status !== 'SAVED') return 'FAILED';
+      const undo = result.undo;
+      if (undo && words !== undefined)
+        this.#noticeView(words, icon, () => this.#lensEdits.undo(undo));
+      return 'SAVED';
     };
+    const add: AppHost['lens']['add'] = async (principal, name) =>
+      said(
+        await this.#lensEdits.add(principal),
+        name === undefined ? undefined : t('lens.added', { name: labelText(name) }),
+        'user-plus',
+      );
     const remove: AppHost['lens']['remove'] = async (principal, name) => {
-      const list = this.#lensList.get();
-      if (!list) return 'FAILED';
-      const at = list.findIndex((q) => q.toLowerCase() === principal.toLowerCase());
-      const next = removeFrom(list, principal);
-      // The last account out would leave an empty list (everyone), which can't be read yet: the
-      // editor opens to say so, with Reset.
-      if (next.length === 0) {
-        this.#openLens();
-        return 'FAILED';
-      }
-      const saved = await this.#saveLens(next);
-      if (saved === 'SAVED' && name !== undefined && at >= 0)
-        this.#noticeView(t('lens.removed', { name: labelText(name) }), 'user-minus', () =>
-          this.#restoreTo(principal, at),
-        );
-      return saved;
+      const result = said(
+        await this.#lensEdits.remove(principal),
+        name === undefined ? undefined : t('lens.removed', { name: labelText(name) }),
+        'user-minus',
+      );
+      return result === 'FULL' ? 'FAILED' : result;
     };
     return { list: this.#lensList, add, remove, open: () => this.#openLens() };
   }
