@@ -23,6 +23,7 @@ import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { type ActAs, CHAIN_MODE, testChain } from './chain.ts';
 import { expect, preview } from './edit-support.ts';
 import { chooseView, row, selectedPoll } from './folder-support.ts';
+import { watchHides } from './hides.ts';
 import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -1814,6 +1815,7 @@ test('a stale review: A votes and is counted, its claim gone; B then presses Sen
     const reviewTwo = other.locator('wa-dialog.efs-poll-review');
     await press(choice(other, 2).locator('wa-button.efs-poll-vote'));
     await expect(reviewTwo).toHaveAttribute('open', '');
+    const reviewTwoHides = await watchHides(other, 'wa-dialog.efs-poll-review');
     chain.step('Tab B reviews Solarpunk');
 
     const review = page.locator('wa-dialog.efs-poll-review');
@@ -1836,6 +1838,7 @@ test('a stale review: A votes and is counted, its claim gone; B then presses Sen
     chain.step('Tab A votes Solarpunk: counted, and its claim gone');
 
     await expect(reviewTwo).toHaveAttribute('open', '');
+    expect(await reviewTwoHides(), "Tab B's review stays open").toBe(0);
     await press(reviewTwo.locator('wa-button.efs-poll-send'));
     await expect(reviewTwo).toHaveCount(0);
     await expect(lookPoll(other).locator('.efs-poll-outcome')).toContainText(
@@ -1876,6 +1879,7 @@ test('a stale review: A asked, its claim cleared by Allow another vote in a thir
     const reviewTwo = other.locator('wa-dialog.efs-poll-review');
     await press(choice(other, 1).locator('wa-button.efs-poll-vote'));
     await expect(reviewTwo).toHaveAttribute('open', '');
+    const reviewTwoHides = await watchHides(other, 'wa-dialog.efs-poll-review');
     chain.step('Tab B reviews Humanode');
 
     const held = chain.holdNextSend();
@@ -1900,6 +1904,7 @@ test('a stale review: A asked, its claim cleared by Allow another vote in a thir
     chain.step('Tab C allows another vote: the claim goes');
 
     await expect(reviewTwo).toHaveAttribute('open', '');
+    expect(await reviewTwoHides(), "Tab B's review stays open").toBe(0);
     await press(reviewTwo.locator('wa-button.efs-poll-send'));
     await expect(lookPoll(other).locator('.efs-poll-outcome')).toContainText(
       'Your vote is counted.',
@@ -2068,6 +2073,7 @@ test('a stale review, B lagging: A counted and settled; B presses Send: the take
     const reviewTwo = other.locator('wa-dialog.efs-poll-review');
     await press(choice(other, 2).locator('wa-button.efs-poll-vote'));
     await expect(reviewTwo).toHaveAttribute('open', '');
+    const reviewTwoHides = await watchHides(other, 'wa-dialog.efs-poll-review');
 
     const review = page.locator('wa-dialog.efs-poll-review');
     await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
@@ -2084,6 +2090,7 @@ test('a stale review, B lagging: A counted and settled; B presses Send: the take
     await chain.idle();
     await chain.control?.lagBefore(chain.broadcasts.at(-1) as string);
     await expect(reviewTwo).toHaveAttribute('open', '');
+    expect(await reviewTwoHides(), "Tab B's review stays open").toBe(0);
     await press(reviewTwo.locator('wa-button.efs-poll-send'));
     await expect(reviewTwo).toHaveCount(0);
     await expect(lookPoll(other).locator('.efs-poll-outcome')).toContainText(BEHIND);
