@@ -6,12 +6,14 @@ import { inspectSeed, ipfsCidOf, loadSeed, rawCidOf } from './content.ts';
 import {
   CLEARANCE,
   GAMES_PACK,
+  GAMES_SOURCED_PACK,
   GAMES_STAGE_1_PACK,
   rewriteLinks,
   SHELF_PACK,
   SHELF_PDFS_PACK,
   SHELF_PUBLIC_PACK,
   SOURCED,
+  SOURCED_GAMES,
   withNotice,
 } from './shelf-import.ts';
 import { gitSources, sourceRepos } from './source.ts';
@@ -506,7 +508,9 @@ describe('the PDF add-on (starter-shelf-pdfs): three files by source, beside the
       expect(sources).toMatch(new RegExp(`^\\| ${p.replace(/[.]/g, '\\.')} \\|`, 'm'));
     expect(sources).toContain('Max Hillebrand');
     expect(sources).toContain('Jarrad Hope, Peter Ludlow');
-    expect(readFileSync(join(dir, 'NOTICE'), 'utf8')).toContain('Cleared for local chains only');
+    expect(readFileSync(join(dir, 'NOTICE'), 'utf8').split('\n')[2]).toBe(
+      'Cleared for local chains only: not for public IPFS and not for any public chain.',
+    );
     expect(existsSync(join(dir, 'files'))).toBe(false);
   });
 
@@ -546,6 +550,102 @@ describe('the PDF add-on (starter-shelf-pdfs): three files by source, beside the
       const seed = loadSeed(dir, undefined, { sources });
       expect(seed.digest).toBe(inspectSeed(dir).digest);
       expect(seed.steps.filter((s) => s.do === 'external')).toHaveLength(3);
+    },
+  );
+});
+
+describe("the games' add-on (starter-games-sourced): Lunatic Fringe by source, beside the games", () => {
+  const dir = resolve(PACKS, GAMES_SOURCED_PACK);
+  const raw = JSON.parse(readFileSync(join(dir, 'seed.json'), 'utf8')) as {
+    steps: Record<string, unknown>[];
+  };
+  const GAME = 'datasets/web-games/lunatic-fringe.html';
+  const SHA = 'c5b821c035fee1ec632a521853f3c6b9dc38e9b19515ac98962fc3e6aeed21ea';
+
+  it("holds starter-games' own /games/ path step and the one sourced game: no front page, no mark", () => {
+    const [first, ...files] = raw.steps;
+    const gamesPath = (pack: string) =>
+      (
+        JSON.parse(readFileSync(resolve(PACKS, pack, 'seed.json'), 'utf8')) as {
+          steps: Record<string, unknown>[];
+        }
+      ).steps.find((s) => s.id === 'g-shelf');
+    // The same id, curator and words as the games packs: on a chain with them, it sends nothing.
+    expect(first).toEqual(gamesPath(GAMES_PACK));
+    expect(first).toEqual(gamesPath(GAMES_STAGE_1_PACK));
+    // As the Content Lead built it at content 00c8c822 (1,418,653 bytes), and its root as the PM
+    // computed it with Kubo 0.43.1 from the same bytes (efs-seed-unixfs/1's add flags).
+    expect(files).toEqual([
+      {
+        id: 'g-lunatic-fringe-html',
+        by: 'a',
+        do: 'external',
+        in: 'g-shelf',
+        name: 'lunatic-fringe.html',
+        mediaType: 'text/html',
+        source: { repo: SOURCED_GAMES.repo, commit: SOURCED_GAMES.commit, path: GAME },
+        length: 1418653,
+        sha256: `0x${SHA}`,
+        locator: 'ipfs://bafybeiag5bcslk6cpfopylskwpfqv7wuunutcr4ptas2lqek47seqizbmi',
+      },
+    ]);
+    const inspected = inspectSeed(dir);
+    expect(inspected.unverified).toEqual(['g-lunatic-fringe-html']);
+    expect(inspected.steps.map((s) => s.do)).toEqual(['path', 'external']);
+  });
+
+  it('is refused without a checkout of efs-project/content: never a partial proof', () => {
+    expect(() => loadSeed(dir)).toThrow(/--source-repo efs-project\/content=DIR/);
+  });
+
+  it('carries its own credits: its authors, its licence for the code, where the art is described, local chains only', () => {
+    const sources = readFileSync(join(dir, 'SOURCES.md'), 'utf8');
+    expect(sources).toMatch(new RegExp(`^\\| ${GAME.replace(/[.]/g, '\\.')} \\|`, 'm'));
+    expect(sources).toContain('James Carnley, Lucas Riutzel, schwal10');
+    expect(sources).toContain(
+      '[GNU AGPL 3.0 or later](https://www.gnu.org/licenses/agpl-3.0.html)',
+    );
+    expect(sources).toContain("The AGPL covers the game's code.");
+    expect(sources).toContain('datasets/web-games/SOURCES.md');
+    expect(sources).toMatch(
+      /^## Changes\n\n- datasets\/web-games\/lunatic-fringe\.html: Version 4\.0 built/m,
+    );
+    expect(sources).not.toContain('## Left out');
+    expect(readFileSync(join(dir, 'NOTICE'), 'utf8').split('\n')[2]).toBe(
+      'Cleared for local chains only: not for any public chain.',
+    );
+    expect(existsSync(join(dir, 'files'))).toBe(false);
+  });
+
+  it('commits no copy of the game, and starter-games does not name it', () => {
+    const all = readdirSync(PACKS, { recursive: true, withFileTypes: true }).filter((e) =>
+      e.isFile(),
+    );
+    expect(all.filter((e) => e.name.toLowerCase().startsWith('lunatic'))).toEqual([]);
+    for (const e of all)
+      expect(
+        createHash('sha256')
+          .update(readFileSync(join(e.parentPath, e.name)))
+          .digest('hex'),
+        e.name,
+      ).not.toBe(SHA);
+    for (const pack of [GAMES_PACK, GAMES_STAGE_1_PACK])
+      for (const s of loadSeed(resolve(PACKS, pack)).steps) {
+        expect(s.do === 'external' && s.source !== undefined, s.id).toBe(false);
+        expect('name' in s && s.name === 'lunatic-fringe.html', s.id).toBe(false);
+      }
+  });
+
+  // Needs this computer's checkout of efs-project/content (EFS_CONTENT_CHECKOUT=DIR): CI has none.
+  it.runIf(process.env.EFS_CONTENT_CHECKOUT)(
+    'with a checkout: the game proven, and the digest is the declared one',
+    () => {
+      const sources = gitSources(
+        sourceRepos([`${SOURCED_GAMES.repo}=${process.env.EFS_CONTENT_CHECKOUT}`]),
+      );
+      const seed = loadSeed(dir, undefined, { sources });
+      expect(seed.digest).toBe(inspectSeed(dir).digest);
+      expect(seed.steps.filter((s) => s.do === 'external')).toHaveLength(1);
     },
   );
 });

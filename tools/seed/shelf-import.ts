@@ -8,11 +8,13 @@
 //                                      default: --starter-games)
 //   tools/seed/content/starter-shelf-pdfs/  an add-on to either shelf pack: three PDFs on
 //                                      /cypherpunk/, carried by source (local chains only)
+//   tools/seed/content/starter-games-sourced/  an add-on to starter-games: Lunatic Fringe on
+//                                      /games/, carried by source (local chains only)
 //
 //   node tools/seed/shelf-import.ts --from <content folder> --commit <40-hex sha> \
 //     --source-repo efs-project/content=<a git checkout of it>
 //
-// The add-on's files are not copied into it (SOURCED): each step names the blob in
+// The add-ons' files are not copied into them (SOURCED, SOURCED_GAMES): each step names the blob in
 // efs-project/content at one commit (content.ts `source`), and the importer reads that blob and its
 // manifest row from the checkout given with --source-repo, at that commit (source.ts gitSources:
 // never HEAD, never a fetch), for the step's length, sha256 and root.
@@ -135,6 +137,8 @@ interface Entry {
   readonly authors?: readonly string[];
   readonly source?: string;
   readonly redistributionStatus?: string;
+  /** What the catalog changed from upstream, for a file it marks "adapted". */
+  readonly changes?: string;
   /** The entry's about-card (another entry's path): it goes only where the entry goes. */
   readonly aboutCard?: string;
 }
@@ -179,7 +183,9 @@ const ROOT_SAMPLES: readonly { readonly dataset: string; readonly path: string }
  * downloads before they go anywhere public. Each one's title, author, edition and licence come
  * from its row in its dataset's manifest.json at this commit.
  */
-export const SOURCED = {
+export const SOURCED: SourcedSpec = {
+  pack: 'starter-shelf-pdfs',
+  clearance: 'Cleared for local chains only: not for public IPFS and not for any public chain.',
   repo: 'efs-project/content',
   commit: '00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c',
   dataset: 'datasets/cypherpunk-canon',
@@ -188,13 +194,83 @@ export const SOURCED = {
     'datasets/cypherpunk-canon/farewell-to-westphalia.pdf',
     'datasets/cypherpunk-canon/21-lessons.pdf',
   ],
-} as const;
-/** The types a sourced file may be: PDFs only, so far. */
-const SOURCED_TYPES = new Set(['application/pdf']);
-/** A sourced file's licence as SOURCES.md names it: the catalog's id, by its link. */
-const SOURCED_LICENCES: Record<string, string> = {
-  'CC-BY-SA-4.0': 'CC BY-SA 4.0',
-  'LicenseRef-Public-Domain-Dedication': 'public-domain dedication',
+  anchor: '/cypherpunk',
+  pathStep: { id: 'cp-shelf', words: ['cypherpunk'] },
+  prefix: 'cp-',
+  types: new Set(['application/pdf']),
+  what: 'The PDFs',
+  leftOut: (path) => [
+    `\`${path.replace(/\.pdf$/, '.md')}\`: the about-card of ${path.split('/').at(-1)}: the pack carries the file alone`,
+  ],
+};
+/**
+ * The games carried by source (SOURCED's rule), in their own add-on pack (GAMES_SOURCED_PACK),
+ * never in starter-games: Lunatic Fringe, 1,418,653 bytes, a build of the upstream game (its
+ * manifest row says "adapted" and what changed; the AGPL notice is in the file). The project owner
+ * asked for the game in v2 (2026-12-20).
+ */
+export const SOURCED_GAMES: SourcedSpec = {
+  pack: 'starter-games-sourced',
+  clearance: 'Cleared for local chains only: not for any public chain.',
+  repo: 'efs-project/content',
+  commit: '00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c',
+  dataset: 'datasets/web-games',
+  paths: ['datasets/web-games/lunatic-fringe.html'],
+  anchor: '/games',
+  pathStep: { id: 'g-shelf', words: ['games'] },
+  prefix: 'g-',
+  types: new Set(['text/html']),
+  what: 'The game',
+  adapted: { inFile: 'GNU Affero General Public License' },
+  leftOut: () => [],
+  notes: [
+    "The AGPL covers the game's code. Where its sprites, sounds and fonts come from, and what is",
+    'and is not recorded about them, is in the content repo at the same commit:',
+    'datasets/web-games/SOURCES.md.',
+  ],
+};
+/**
+ * One add-on pack of files carried by source: its blobs (repo, commit, paths in one dataset), the
+ * shared path they go on (the base pack's own path step: the same id, curator and words, so on a
+ * chain with the base it sends nothing) and the step ids' prefix (the base pack's).
+ */
+export interface SourcedSpec {
+  readonly pack: string;
+  /** The NOTICE's clearance line: where the pack's files may go. */
+  readonly clearance: string;
+  readonly repo: string;
+  readonly commit: string;
+  readonly dataset: string;
+  readonly paths: readonly string[];
+  /** The dataset manifest's anchorPath. */
+  readonly anchor: string;
+  readonly pathStep: { readonly id: string; readonly words: readonly string[] };
+  readonly prefix: string;
+  /** The types a file may be. */
+  readonly types: ReadonlySet<string>;
+  /** SOURCES.md's word for what the pack carries ("The PDFs"). */
+  readonly what: string;
+  /**
+   * A file its manifest marks "adapted" may be carried, its `changes` in SOURCES.md, when it holds
+   * `inFile` (the notice its licence needs). Without this, only unmodified files.
+   */
+  readonly adapted?: { readonly inFile: string };
+  /** SOURCES.md's "Left out" lines for a file: its catalog neighbours the pack does not carry. */
+  readonly leftOut: (path: string) => readonly string[];
+  /** Lines for SOURCES.md after the table: what its licence column alone does not say. */
+  readonly notes?: readonly string[];
+}
+/**
+ * A sourced file's licence as SOURCES.md names it: the catalog's id, by its link (the manifest
+ * row's licenseUrl, else `url`).
+ */
+const SOURCED_LICENCES: Record<string, { readonly label: string; readonly url?: string }> = {
+  'CC-BY-SA-4.0': { label: 'CC BY-SA 4.0' },
+  'LicenseRef-Public-Domain-Dedication': { label: 'public-domain dedication' },
+  'AGPL-3.0-or-later': {
+    label: 'GNU AGPL 3.0 or later',
+    url: 'https://www.gnu.org/licenses/agpl-3.0.html',
+  },
 };
 
 /** A small SVG goes on the ledger as a file step: external SVG is not in content.ts on main. */
@@ -207,6 +283,8 @@ const LEDGER_SVG_MAX = 16 * 1024;
 const EXCLUDED: Record<string, string> = {
   'datasets/cypherpunk-canon/collection.md':
     'lists works that are not on this shelf (client lead, 2026-12-14): left out until a v2 list of only what is present',
+  'datasets/web-games/lunatic-fringe.html':
+    'carried by source in the starter-games-sourced add-on (SOURCED_GAMES): never copied into this repository',
 };
 
 /**
@@ -327,6 +405,8 @@ interface SourcedRow {
   readonly title: string;
   readonly author: string;
   readonly edition: string;
+  /** The manifest's `changes` for an adapted file; undefined for an unmodified one. */
+  readonly change?: string;
   readonly licence: string;
   readonly source: string;
   readonly bytes: number;
@@ -658,34 +738,59 @@ function buildPack(
 }
 
 /**
- * The add-on pack (SHELF_PDFS_PACK) in `out`: the shared /cypherpunk/ path step, exactly the shelf
- * packs' (the same id, curator and words: on a chain that has the shelf it sends nothing), then a
- * sourced step for each SOURCED file, in its manifest's order. No front page and no mark: those
- * are the base pack's. A later mark or link on a PDF goes here too, so the base never names a step
- * it may not have. Its SOURCES.md and NOTICE are its own; it holds no files/ folder.
+ * A sourced add-on pack (SOURCED, SOURCED_GAMES) in `out`: the base pack's own path step (the
+ * same id, curator and words: on a chain that has the base it sends nothing), then a sourced step
+ * for each of the spec's files, in its manifest's order. No front page and no mark: those are the
+ * base pack's. A later mark or link on one of its files goes here too, so the base never names a
+ * step it may not have. Its SOURCES.md and NOTICE are its own; it holds no files/ folder.
  */
-function buildSourcedPack(out: string, read: SourceReader, about: string): SourcedRow[] {
-  const manifestPath = `${SOURCED.dataset}/manifest.json`;
-  const m = JSON.parse(
-    new TextDecoder('utf-8', { fatal: true }).decode(
-      read({ repo: SOURCED.repo, commit: SOURCED.commit, path: manifestPath }),
-    ),
-  ) as Manifest;
-  if (m.anchorPath !== '/cypherpunk')
-    throw new Error(`${manifestPath} at ${SOURCED.commit}: anchorPath ${m.anchorPath}`);
-  const wanted = new Set<string>(SOURCED.paths);
+function buildSourcedPack(
+  out: string,
+  read: SourceReader,
+  about: string,
+  spec: SourcedSpec,
+): SourcedRow[] {
+  const manifestPath = `${spec.dataset}/manifest.json`;
+  const json = (path: string) =>
+    JSON.parse(
+      new TextDecoder('utf-8', { fatal: true }).decode(
+        read({ repo: spec.repo, commit: spec.commit, path }),
+      ),
+    ) as unknown;
+  const m = json(manifestPath) as Manifest;
+  if (m.anchorPath !== spec.anchor)
+    throw new Error(`${manifestPath} at ${spec.commit}: anchorPath ${m.anchorPath}`);
+  // A row with no redistributionStatus of its own takes its dataset's catalog status (buildPack's rule).
+  let catalogStatus: string | undefined;
+  const statusOf = (row: Entry): string | undefined => {
+    if (row.redistributionStatus) return row.redistributionStatus;
+    if (catalogStatus === undefined) {
+      const c = json('catalog.json') as Catalog;
+      catalogStatus = c.datasets.find((d) => d.path === spec.dataset)?.status ?? '';
+    }
+    return catalogStatus;
+  };
+  const wanted = new Set<string>(spec.paths);
   const steps: Record<string, unknown>[] = [
-    { id: 'cp-shelf', by: 'a', do: 'path', words: ['cypherpunk'] },
+    { id: spec.pathStep.id, by: 'a', do: 'path', words: [...spec.pathStep.words] },
   ];
   const rows: SourcedRow[] = [];
   for (const f of m.files) {
-    const from = `${SOURCED.dataset}/${f.path}`;
+    const from = `${spec.dataset}/${f.path}`;
     if (!wanted.delete(from)) continue;
-    rows.push(sourcedStep(from, f, read, steps));
+    // The manifest's defaults fill a row's type and licence, as buildPack reads them.
+    const type = f.contentType ?? m.defaults?.contentType;
+    const license = f.license ?? m.defaults?.license;
+    const row: Entry = {
+      ...f,
+      ...(type !== undefined ? { contentType: type } : {}),
+      ...(license !== undefined ? { license } : {}),
+    };
+    rows.push(sourcedStep(from, row, statusOf(f), read, steps, spec));
   }
   if (wanted.size)
     throw new Error(
-      `SOURCED: not in ${manifestPath} at ${SOURCED.commit}: ${[...wanted].join(', ')}`,
+      `${spec.pack}: not in ${manifestPath} at ${spec.commit}: ${[...wanted].join(', ')}`,
     );
   rmSync(join(out, 'files'), { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
@@ -696,15 +801,15 @@ function buildSourcedPack(out: string, read: SourceReader, about: string): Sourc
     steps,
   };
   writeFileSync(join(out, 'seed.json'), `${JSON.stringify(seed, null, 2)}\n`);
-  writeFileSync(join(out, 'SOURCES.md'), sourcedSources(rows));
+  writeFileSync(join(out, 'SOURCES.md'), sourcedSources(rows, spec));
   writeFileSync(
     join(out, 'NOTICE'),
     [
-      `Third-party files in the ${SHELF_PDFS_PACK} seed pack`,
+      `Third-party files in the ${spec.pack} seed pack`,
       '',
-      'Cleared for local chains only: not for public IPFS and not for any public chain.',
+      spec.clearance,
       '',
-      'None of its files is in this repository: the seed reads each one from efs-project/content,',
+      `None of its files is in this repository: the seed reads each one from ${spec.repo},`,
       'as the blob at the commit SOURCES.md gives. They belong to their authors and owners and are',
       "not covered by this repository's licence: each one's licence, author and source are in",
       'SOURCES.md. EFS stores copies and does not relicense them.',
@@ -715,35 +820,49 @@ function buildSourcedPack(out: string, read: SourceReader, about: string): Sourc
 }
 
 /**
- * The step for a SOURCED file (pushed onto `steps`) and its SOURCES.md row: the blob read from the
- * content repo at SOURCED.commit, `row` from the manifest there. Only a deployable, unmodified
- * file of a SOURCED_TYPES type with a licence in SOURCED_LICENCES and its link; anything else stops
- * the import. The step is held to its bytes by content.ts's own check (sourcedBytesProblem).
+ * The step for a sourced file (pushed onto `steps`) and its SOURCES.md row: the blob read from
+ * the spec's repo at its commit, `row` from the manifest there. Only a deployable file (`status`:
+ * its row's, else its dataset's) of one of the spec's types, with a licence in SOURCED_LICENCES
+ * and its link, unmodified (or adapted, where the spec allows it, saying what changed and holding
+ * its notice); anything else stops the import. The step is held to its bytes by content.ts's own
+ * check (sourcedBytesProblem).
  */
 function sourcedStep(
   from: string,
   row: Entry,
+  status: string | undefined,
   read: SourceReader,
   steps: Record<string, unknown>[],
+  spec: SourcedSpec,
 ): SourcedRow {
   const type = row.contentType ?? '';
   const name = row.name ?? row.path;
-  if (!SOURCED_TYPES.has(type))
-    throw new Error(`${from}: a sourced file of type ${type || 'none'}`);
-  if (row.redistributionStatus !== 'deployable' || row.modificationStatus !== 'unmodified')
-    throw new Error(`${from}: a sourced file must be deployable and unmodified in the manifest`);
-  const label = SOURCED_LICENCES[row.license ?? ''];
-  if (!label || !row.licenseUrl?.startsWith('https://'))
+  if (!spec.types.has(type)) throw new Error(`${from}: a sourced file of type ${type || 'none'}`);
+  if (status !== 'deployable') throw new Error(`${from}: a sourced file must be deployable`);
+  const adapted = row.modificationStatus === 'adapted';
+  if (row.modificationStatus !== 'unmodified' && !(adapted && spec.adapted))
+    throw new Error(
+      `${from}: a sourced file must be unmodified in the manifest${spec.adapted ? ' or adapted' : ''}`,
+    );
+  const change = adapted ? row.changes?.trim() : undefined;
+  if (adapted && !change)
+    throw new Error(`${from}: adapted, and the manifest does not say what changed`);
+  const licence = SOURCED_LICENCES[row.license ?? ''];
+  const licenceUrl = row.licenseUrl ?? licence?.url;
+  if (!licence || !licenceUrl?.startsWith('https://'))
     throw new Error(`${from}: licence ${row.license ?? 'none'} with no https link is not handled`);
   if (!row.title || !authorOf(row)) throw new Error(`${from}: no title or author in the manifest`);
   if (name !== from.split('/').at(-1)) throw new Error(`${from}: published as ${name}`);
-  const source: SourceRef = { repo: SOURCED.repo, commit: SOURCED.commit, path: from };
+  const source: SourceRef = { repo: spec.repo, commit: spec.commit, path: from };
   const bytes = read(source);
+  const notice = adapted ? spec.adapted?.inFile : undefined;
+  if (notice && !Buffer.from(bytes).includes(notice))
+    throw new Error(`${from}: adapted, and the file does not hold its notice (${notice})`);
   const step = {
-    id: `cp-${name.toLowerCase()}`.replace(/[^a-z0-9-]/g, '-'),
+    id: `${spec.prefix}${name.toLowerCase()}`.replace(/[^a-z0-9-]/g, '-'),
     by: 'a',
     do: 'external',
-    in: 'cp-shelf',
+    in: spec.pathStep.id,
     name,
     mediaType: type,
     source,
@@ -759,7 +878,8 @@ function sourcedStep(
     title: row.title,
     author: authorOf(row),
     edition: row.edition ?? '',
-    licence: `[${label}](${row.licenseUrl})`,
+    ...(change ? { change } : {}),
+    licence: `[${licence.label}](${licenceUrl})`,
     source: sourceText(source),
     bytes: bytes.length,
     sha256: hex(bytes),
@@ -767,16 +887,18 @@ function sourcedStep(
   };
 }
 
-/** The add-on's SOURCES.md: one row per file, keyed by its source path. */
-function sourcedSources(rows: readonly SourcedRow[]): string {
+/** An add-on's SOURCES.md: one row per file, keyed by its source path. */
+function sourcedSources(rows: readonly SourcedRow[], spec: SourcedSpec): string {
+  const changed = rows.filter((r) => r.change !== undefined);
+  const left = rows.flatMap((r) => spec.leftOut(r.path));
   return [
     '# Sources (generated by tools/seed/shelf-import.ts; do not edit)',
     '',
-    'The PDFs this pack puts on /cypherpunk/, carried by source from the EFS content catalog',
-    `(efs-project/content) at commit \`${SOURCED.commit}\`.`,
+    `${spec.what} this pack puts on ${spec.anchor}/, carried by source from the EFS content catalog`,
+    `(${spec.repo}) at commit \`${spec.commit}\`.`,
     'None is in this repository: the seed reads each as the blob at its source',
     '(repo@commit:path) and holds it to its bytes, sha256 and CID before anything is sent',
-    '(`--source-repo efs-project/content=DIR`). Each is the catalog file, unmodified. `CID` is by',
+    `(\`--source-repo ${spec.repo}=DIR\`). Each is the catalog file, ${changed.length ? 'byte for byte (how the catalog built it from upstream is under Changes)' : 'unmodified'}. \`CID\` is by`,
     `the seed's IPFS recipe ${IPFS_RECIPE.id}. Each belongs to its author; EFS stores copies and`,
     'does not relicense them.',
     '',
@@ -787,13 +909,11 @@ function sourcedSources(rows: readonly SourcedRow[]): string {
         `| ${cell(r.path)} | ${cell(r.title)} | ${cell(r.author)} | ${cell(r.edition)} | ${cell(r.licence)} | ${cell(r.source)} | ${r.bytes} | \`${r.sha256}\` | \`${r.cid}\` |`,
     ),
     '',
-    '## Left out',
-    '',
-    ...rows.map(
-      (r) =>
-        `- \`${r.path.replace(/\.pdf$/, '.md')}\`: the about-card of ${r.path.split('/').at(-1)}: the pack carries the file alone`,
-    ),
-    '',
+    ...(spec.notes?.length ? [...spec.notes, ''] : []),
+    ...(changed.length
+      ? ['## Changes', '', ...changed.map((r) => `- ${r.path}: ${r.change}`), '']
+      : []),
+    ...(left.length ? ['## Left out', '', ...left.map((l) => `- ${l}`), ''] : []),
   ].join('\n');
 }
 
@@ -898,8 +1018,10 @@ export const SHELF_PACK = 'starter-shelf';
 /** The public cut of the shelf: the root and /cypherpunk/ only (the 11 pinned files). */
 export const SHELF_PUBLIC_PACK = 'starter-shelf-public';
 /** The add-on: starter-shelf's three PDFs, carried by source (SOURCED), on /cypherpunk/. */
-export const SHELF_PDFS_PACK = 'starter-shelf-pdfs';
+export const SHELF_PDFS_PACK = SOURCED.pack;
 export const GAMES_PACK = 'starter-games';
+/** The add-on to starter-games: Lunatic Fringe, carried by source (SOURCED_GAMES), on /games/. */
+export const GAMES_SOURCED_PACK = SOURCED_GAMES.pack;
 /** Stage 1 of publishing the games: its front page and tiny-yurts.html (stage 2 is GAMES_PACK). */
 export const GAMES_STAGE_1_PACK = 'starter-games-stage-1';
 /** The root page's samples that are shelf files (James 2026-12-14): linked at the root too. */
@@ -921,10 +1043,11 @@ function main(): void {
       'usage: node tools/seed/shelf-import.ts --from <content folder> --commit <sha> --source-repo efs-project/content=<checkout>',
     );
   const repos = sourceRepos(values['source-repo'] ?? []);
-  if (!repos.has(SOURCED.repo))
-    throw new Error(
-      `--source-repo ${SOURCED.repo}=<checkout>: the ${SHELF_PDFS_PACK} pack carries files by source from it (SOURCED)`,
-    );
+  for (const spec of [SOURCED, SOURCED_GAMES])
+    if (!repos.has(spec.repo))
+      throw new Error(
+        `--source-repo ${spec.repo}=<checkout>: the ${spec.pack} pack carries files by source from it`,
+      );
   const read = gitSources(repos);
   const content = resolve(values.from);
   const packs = resolve(import.meta.dirname, 'content');
@@ -982,8 +1105,16 @@ function main(): void {
     join(packs, SHELF_PDFS_PACK),
     read,
     `An add-on to the starter shelf (starter-shelf or its public cut starter-shelf-public), generated from the EFS content catalog by tools/seed/shelf-import.ts (do not edit by hand): the catalog's three PDFs on /cypherpunk/, by Editor A, carried by source for local chains only. Each step names its blob in efs-project/content at ${SOURCED.commit}, which the seed reads from the checkout given with --source-repo and proves before its first send; none is in this repository. Its /cypherpunk/ path step is the shelf packs' own, so on a chain that has the shelf it sends nothing; it adds no front page and no mark. Seeded after the base pack (the launcher: --source-repo with --ipfs-gateway). SOURCES.md gives each file's title, author, edition, licence and source.`,
+    SOURCED,
   );
   console.log(`${SHELF_PDFS_PACK}: ${pdfs.length} files by source`);
+  const sourcedGames = buildSourcedPack(
+    join(packs, GAMES_SOURCED_PACK),
+    read,
+    `An add-on to the starter games (starter-games), generated from the EFS content catalog by tools/seed/shelf-import.ts (do not edit by hand): Lunatic Fringe on /games/, by Editor A, carried by source for local chains only. Its step names the blob in efs-project/content at ${SOURCED_GAMES.commit}, which the seed reads from the checkout given with --source-repo and proves before its first send; it is not in this repository. Its /games/ path step is starter-games' own, so on a chain that has the games it sends nothing; it adds no front page and no mark. Seeded after starter-games (the launcher: --starter-games with --source-repo and --ipfs-gateway). SOURCES.md gives its authors, licence, source and how the catalog built it from upstream.`,
+    SOURCED_GAMES,
+  );
+  console.log(`${GAMES_SOURCED_PACK}: ${sourcedGames.length} files by source`);
   for (const [name, r] of [
     [SHELF_PACK, shelf],
     [SHELF_PUBLIC_PACK, publicCut],

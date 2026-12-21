@@ -1,0 +1,8 @@
+Third-party files in the starter-games-sourced seed pack
+
+Cleared for local chains only: not for any public chain.
+
+None of its files is in this repository: the seed reads each one from efs-project/content,
+as the blob at the commit SOURCES.md gives. They belong to their authors and owners and are
+not covered by this repository's licence: each one's licence, author and source are in
+SOURCES.md. EFS stores copies and does not relicense them.

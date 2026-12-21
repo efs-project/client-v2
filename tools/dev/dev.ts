@@ -31,7 +31,8 @@
 //   fetched (source-repos.ts). With efs-project/content and --ipfs-gateway, the starter shelf's
 //   PDF add-on (tools/seed/content/starter-shelf-pdfs/) is seeded after the shelf, each file read
 //   back through the gateway first (add each to the node first); without either, it is skipped,
-//   saying so.
+//   saying so. With --starter-games too, the games' add-on (tools/seed/content/
+//   starter-games-sourced/: Lunatic Fringe) is seeded after the games the same way.
 //
 // Ownership: everything is recorded in this worktree's `.efs-dev/state.json` (gitignored).
 // status/stop/reset read only that file, and stop signals only the process it records, after
