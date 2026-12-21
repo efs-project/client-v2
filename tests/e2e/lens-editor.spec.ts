@@ -19,6 +19,7 @@ import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink, preview, start } from './edit-support.ts';
 import { entries, fixtureAtRoot, openRootAsGuest, row } from './folder-support.ts';
+import { watchHides } from './hides.ts';
 import { press } from './press.ts';
 import {
   booted,
@@ -737,23 +738,14 @@ test('an "Add to my view" saved while the editor opens: its Save is refused, nev
     const saveButton = dialog(page).locator('wa-button.efs-lens-save');
     // Counts the editor's requests to close: the dialog's open property and attribute stay set
     // while its hide animation runs, so neither tells a close from a stay.
-    await page.evaluate(() => {
-      const w = window as unknown as { lensHides: number };
-      w.lensHides = 0;
-      document.querySelector('wa-dialog.efs-lens-dialog')?.addEventListener('wa-hide', () => {
-        w.lensHides += 1;
-      });
-    });
+    const lensHides = await watchHides(page, 'wa-dialog.efs-lens-dialog');
     await press(saveButton);
     // Settled: the Save has come back, refused or not.
     await expect(saveButton).not.toHaveAttribute('loading');
     expect(await savedLens(page), 'the add is kept').toEqual([p0, p2]);
     const stale = dialog(page).locator('.efs-lens-stale');
     await expect(stale).toBeVisible();
-    expect(
-      await page.evaluate(() => (window as unknown as { lensHides: number }).lensHides),
-      'the editor stays open on the refused draft',
-    ).toBe(0);
+    expect(await lensHides(), 'the editor stays open on the refused draft').toBe(0);
     // The draft is kept, beside the view as saved now; a second Save waits for a choice.
     await expect(rows(page)).toHaveCount(2);
     await expect(stale.locator('.efs-lens-stale-now li')).toHaveCount(2);
@@ -975,15 +967,11 @@ test('an edit made while a Save is being stored: the editor stays open on it, an
   await press(rows(page).nth(3).locator('wa-button.efs-lens-remove'));
   await expect(rows(page)).toHaveCount(3);
   const before = await shown(page).textContent();
+  // Counts the editor's requests to close (the dialog's open property only changes once its
+  // hide animation ends).
+  const lensHides = await watchHides(page, 'wa-dialog.efs-lens-dialog');
   await page.evaluate(() => {
     const dialog = document.querySelector('wa-dialog.efs-lens-dialog');
-    // Counts the editor's requests to close (the dialog's open property only changes once its
-    // hide animation ends).
-    const w = window as unknown as { lensHides: number };
-    w.lensHides = 0;
-    dialog?.addEventListener('wa-hide', () => {
-      w.lensHides += 1;
-    });
     const save = dialog?.querySelector<HTMLElement>('wa-button.efs-lens-save');
     const remove = dialog?.querySelectorAll<HTMLElement>(
       'li.efs-lens-row wa-button.efs-lens-remove',
@@ -997,15 +985,14 @@ test('an edit made while a Save is being stored: the editor stays open on it, an
   // The chip shows the stored list once the store's result is back in this tab; the editor's
   // own handling of that result runs in the same turn, so by then it has asked to close or not.
   await expect(shown(page)).not.toHaveText(before ?? '');
-  expect(
-    await page.evaluate(() => (window as unknown as { lensHides: number }).lensHides),
-    'the editor stays open on the later edit',
-  ).toBe(0);
+  expect(await lensHides(), 'the editor stays open on the later edit').toBe(0);
   const save = dialog(page).locator('wa-button.efs-lens-save');
   await expect(rows(page)).toHaveCount(2);
   await expect(save).not.toHaveAttribute('disabled', '');
   await expect(dialog(page).locator('.efs-lens-stale')).toHaveCount(0);
   await press(save);
   await expect(dialog(page)).not.toHaveAttribute('open', '');
+  // The same counter sees this close: it counts a real close, so its zero above means one.
+  expect(await lensHides(), 'the second Save closes the editor once').toBe(1);
   expect(await savedLens(page)).toEqual([a, b]);
 });
