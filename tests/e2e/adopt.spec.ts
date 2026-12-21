@@ -19,7 +19,7 @@ import {
   start,
 } from './edit-support.ts';
 import { press } from './press.ts';
-import { reloadHoldingBanner, showDetails } from './support.ts';
+import { openVersionsSection, reloadHoldingBanner, showDetails } from './support.ts';
 
 const dialog = (page: Page) =>
   page.locator('efs-files-folder-save.efs-preview-tag-dialog wa-dialog');
@@ -123,7 +123,7 @@ test('Use this version: a guest sees no action; connected, one bind makes it you
     await expect(chosen(page)).toHaveText(/^\s*[\s\S]+'s version, chosen by you\s*$/);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
     await expect(useButton(page)).toHaveCount(0);
-    await press(versions(page).locator('[slot="summary"]'));
+    await openVersionsSection(page);
     await expect(versionRow(page, p6).locator('.efs-version-chosen')).toHaveText(
       /^\s*[\s\S]+'s version, chosen by you\s*$/,
     );
@@ -239,7 +239,7 @@ test('Use this version on the version you already show: nothing to save, said, a
     await expect(useButton(page)).toHaveCount(0);
     chain.step("Connected as #6: #0's revision, chosen by them; no Use this version");
 
-    await press(versions(page).locator('[slot="summary"]'));
+    await openVersionsSection(page);
     await press(versionRow(page, p0).locator('wa-button.efs-version-show'));
     await expect(useButton(page)).toHaveText('Use this version');
     await expect(chosen(page)).toHaveCount(0);

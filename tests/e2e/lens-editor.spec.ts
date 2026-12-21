@@ -25,6 +25,7 @@ import {
   booted,
   dialogsAtRest,
   openSettings,
+  openVersionsSection,
   rpcDown,
   serveConfig,
   serveDeployment,
@@ -636,25 +637,6 @@ async function principalOf(chain: TestChain, index: number): Promise<string> {
 const versions = (page: Page) => preview(page).locator('efs-files-file-versions');
 const versionToggle = (page: Page, principal: string) =>
   versions(page).locator(`li.efs-version[data-author="${principal}"] wa-button.efs-lens-toggle`);
-
-/**
- * Opens the Versions section if it is closed, and waits until its opening has finished and no read
- * of it is in flight. The body grows over its show duration, and a press on a row's toggle during
- * it is scrolled to inside the half-open body; when the opening ends that scroll is gone and the
- * row moves, so a press can go down on the toggle and up on the section, and no click reaches the
- * toggle (Issue 242: firefox, about 1 in 165, the mouseup landed on the details' content slot).
- * The same wait as showDetails' (support.ts).
- */
-async function openVersionsSection(page: Page): Promise<void> {
-  const section = versions(page).locator(':scope > wa-details');
-  if ((await section.getAttribute('open')) === null)
-    await press(versions(page).locator('[slot="summary"]'));
-  await expect(section).toHaveAttribute('open', '');
-  await expect
-    .poll(() => section.evaluate((d) => (d as HTMLElement & { isAnimating: boolean }).isAnimating))
-    .toBe(false);
-  await expect(page.locator('efs-files-file-versions[data-reading]')).toHaveCount(0);
-}
 
 /** Opens readme.txt's Versions, as a guest, and waits until it is open and read. */
 async function openVersions(page: Page, chain: TestChain): Promise<void> {

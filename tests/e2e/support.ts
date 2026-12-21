@@ -142,6 +142,25 @@ export async function showDetails(page: Page): Promise<void> {
 }
 
 /**
+ * Opens the Preview's Versions section if it is closed, and waits until its opening has finished
+ * and no read of it is in flight. The same wait as showDetails': while the body grows it clips
+ * what is inside, so a press on a row is scrolled to inside the half-open body, and when the
+ * opening ends the row moves; a press can go down on a toggle and up on the section, and no click
+ * reaches the toggle (Issue 242: lens-editor in Firefox, about 1 in 165).
+ */
+export async function openVersionsSection(page: Page): Promise<void> {
+  const versions = page.locator('efs-files-preview efs-files-file-versions');
+  const section = versions.locator(':scope > wa-details');
+  if ((await section.getAttribute('open')) === null)
+    await press(versions.locator('[slot="summary"]'));
+  await expect(section).toHaveAttribute('open', '');
+  await expect
+    .poll(() => section.evaluate((d) => (d as HTMLElement & { isAnimating: boolean }).isAnimating))
+    .toBe(false);
+  await expect(page.locator('efs-files-file-versions[data-reading]')).toHaveCount(0);
+}
+
+/**
  * Waits until no Web Awesome dialog or drawer is opening or closing and nothing finite is
  * animating, so an axe scan measures the page at rest. A wa-dialog fades in after its `open`
  * attribute and its text are already there, and axe run during the fade measures the

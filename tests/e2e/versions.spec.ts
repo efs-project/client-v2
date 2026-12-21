@@ -21,6 +21,7 @@ import { press } from './press.ts';
 import {
   booted,
   dialogsAtRest,
+  openVersionsSection,
   serveConfig,
   serveDeployment,
   showDetails,
@@ -44,8 +45,8 @@ const go = (page: Page, hash: string) =>
     location.hash = h;
   }, hash);
 
-/** Opens (or closes) the section: its Web Awesome summary, so a click is the person's own. */
-const toggle = (page: Page) => press(versions(page).locator('[slot="summary"]'));
+/** Opens the section (its Web Awesome summary, so a click is the person's own), and waits for it. */
+const toggle = (page: Page) => openVersionsSection(page);
 
 /** Whether `locator` holds focus (a wa-button's own button is inside its shadow root). */
 const focused = (locator: import('@playwright/test').Locator) =>
