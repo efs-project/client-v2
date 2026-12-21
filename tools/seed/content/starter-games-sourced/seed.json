@@ -1,0 +1,38 @@
+{
+  "schema": "efs-seed/1",
+  "about": "An add-on to the starter games (starter-games), generated from the EFS content catalog by tools/seed/shelf-import.ts (do not edit by hand): Lunatic Fringe on /games/, by Editor A, carried by source for local chains only. Its step names the blob in efs-project/content at 00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c, which the seed reads from the checkout given with --source-repo and proves before its first send; it is not in this repository. Its /games/ path step is starter-games' own, so on a chain that has the games it sends nothing; it adds no front page and no mark. Seeded after starter-games (the launcher: --starter-games with --source-repo and --ipfs-gateway). SOURCES.md gives its authors, licence, source and how the catalog built it from upstream.",
+  "curators": {
+    "a": {
+      "name": "Editor A"
+    },
+    "b": {
+      "name": "Editor B"
+    }
+  },
+  "steps": [
+    {
+      "id": "g-shelf",
+      "by": "a",
+      "do": "path",
+      "words": [
+        "games"
+      ]
+    },
+    {
+      "id": "g-lunatic-fringe-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "lunatic-fringe.html",
+      "mediaType": "text/html",
+      "source": {
+        "repo": "efs-project/content",
+        "commit": "00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c",
+        "path": "datasets/web-games/lunatic-fringe.html"
+      },
+      "length": 1418653,
+      "sha256": "0xc5b821c035fee1ec632a521853f3c6b9dc38e9b19515ac98962fc3e6aeed21ea",
+      "locator": "ipfs://bafybeiag5bcslk6cpfopylskwpfqv7wuunutcr4ptas2lqek47seqizbmi"
+    }
+  ]
+}

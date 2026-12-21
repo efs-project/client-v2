@@ -64,6 +64,12 @@ export const STARTER_SHELF_PDFS = 'starter-shelf-pdfs';
 export const STARTER_GAMES = 'starter-games';
 export const STARTER_GAMES_FLAG = '--starter-games';
 /**
+ * The games' add-on (shelf-import.ts SOURCED_GAMES): Lunatic Fringe on /games/, carried by source
+ * from efs-project/content, local chains only. Seeded after starter-games, and only with
+ * --source-repo and --ipfs-gateway (arcade.ts seedSourcedPack); else skipped, saying so.
+ */
+export const STARTER_GAMES_SOURCED = 'starter-games-sourced';
+/**
  * The library cleanup (PM 2026-12-14): new versions of the library's cards and guides, by the same
  * curators, and B's adopts of the three it links. Then its front pages renamed README.md to wiki.md
  * (owner, 2026-12-15: LIBRARY_WIKI, which extends the cleanup). Seeded only with --library-cleanup,
@@ -390,8 +396,8 @@ export async function seedHumanode(
   /** Seed the public front pages' copy of the rehearsal pack (--public-front-pages). */
   publicFront = false,
   /**
-   * The checkouts the shelf's PDF add-on reads its files from (--source-repo, source-repos.ts).
-   * None: the add-on is skipped, saying so.
+   * The checkouts the add-ons (the shelf's PDFs; with --starter-games, Lunatic Fringe) read their
+   * files from (--source-repo, source-repos.ts). None: each add-on is skipped, saying so.
    */
   sources?: SourceReader,
 ): Promise<HumanodeLinks> {
@@ -429,10 +435,12 @@ export async function seedHumanode(
     ipfs,
   );
   // Then the starter shelf and its PDF add-on, on the files chain only (seedStarterShelf). The
-  // games, only when asked for. This launcher only: no e2e test seeds them through here.
+  // games and their add-on, only when asked for: the add-on after the games, on its own, as the
+  // PDFs after the shelf (STARTER_GAMES_SOURCED). This launcher only: no e2e test seeds them
+  // through here.
   const say = ipfs?.say ?? ((line: string) => console.log(line));
   await seedStarterShelf(chain, { gateways: ipfs?.gateways ?? [], say }, sources);
-  if (starterGames)
+  if (starterGames) {
     await seedKeepingUp(
       'The starter games',
       () =>
@@ -448,6 +456,22 @@ export async function seedHumanode(
         ),
       say,
     );
+    await seedKeepingUp(
+      `The ${STARTER_GAMES_SOURCED} add-on`,
+      () =>
+        seedSourcedPack(
+          chain,
+          resolve(HUMANODE_CONTENT, '..', STARTER_GAMES_SOURCED),
+          HUMANODE_NAMES,
+          {
+            gateways: ipfs?.gateways ?? [],
+            say,
+            ...(sources ? { sources } : {}),
+          },
+        ),
+      say,
+    );
+  }
   const [{ createEfs, link }, bio, { allowInTestGate }] = await Promise.all([
     import('@efs/sdk'),
     import('@efs/sdk/integrations/biomapper'),

@@ -19,7 +19,8 @@
       "!tools/seed/content/starter-shelf-public",
       "!tools/seed/content/starter-shelf-pdfs",
       "!tools/seed/content/starter-games",
-      "!tools/seed/content/starter-games-stage-1"
+      "!tools/seed/content/starter-games-stage-1",
+      "!tools/seed/content/starter-games-sourced"
     ]
   },
   "formatter": {
