@@ -26,6 +26,7 @@ import {
   startPollForm,
   viewButton,
 } from './folder-support.ts';
+import { watchHides } from './hides.ts';
 import { choose, press } from './press.ts';
 import {
   booted,
@@ -174,9 +175,11 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     const upTip = second.locator('wa-tooltip[for$="-up"]');
     await upTwo.hover();
     await expect(upTip).toHaveAttribute('open', '');
+    const formHides = await watchHides(page, 'wa-dialog.efs-poll-start');
     await page.keyboard.press('Escape');
     await expect(upTip).not.toHaveAttribute('open');
     await expect(form(page)).toHaveAttribute('open', '');
+    expect(await formHides(), 'the Escape closes only the tooltip').toBe(0);
     await question.hover();
     // How it decides, in words (the format has no field for it).
     await expect(form(page).locator('.efs-poll-start-standing')).toContainText(

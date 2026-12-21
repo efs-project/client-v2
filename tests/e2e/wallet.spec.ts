@@ -1,5 +1,6 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
+import { watchHides } from './hides.ts';
 import { press } from './press.ts';
 import {
   booted,
@@ -59,10 +60,12 @@ test('a wallet on another chain is flagged; switching is one explicit prompt', a
   await serveConfig(page);
   await page.goto('./#/~efs/app/files/');
   await booted(page);
+  const dialogHides = await watchHides(page, 'wa-dialog.efs-wallet-dialog');
   await press(connectButton(page));
   await expect(connectButton(page)).toHaveAttribute('variant', 'warning');
   // On another network the person is needed: the dialog stays open.
   await expect(dialog(page)).toHaveAttribute('open');
+  expect(await dialogHides(), 'the dialog stays open').toBe(0);
   await expect(dialog(page)).toContainText('your wallet is on chain');
   await press(dialog(page).getByRole('button', { name: /Switch wallet to\W*Testnet/ }));
   await expect(dialog(page)).toContainText(/on\W*Testnet/);

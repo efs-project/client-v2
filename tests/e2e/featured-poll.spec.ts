@@ -18,6 +18,7 @@ import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect } from './edit-support.ts';
 import { selectedPoll } from './folder-support.ts';
+import { watchHides } from './hides.ts';
 import { pick, press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -397,6 +398,7 @@ test('a stale review of the featured poll: A votes and is counted; B then presse
     const reviewTwo = other.locator('wa-dialog.efs-poll-review');
     await press(choice(other, BOTKILLER).locator('wa-button.efs-poll-vote'));
     await expect(reviewTwo).toHaveAttribute('open', '');
+    const reviewTwoHides = await watchHides(other, 'wa-dialog.efs-poll-review');
     chain.step('Tab B reviews Botkiller');
 
     await vote(page, BOTKILLER);
@@ -405,6 +407,7 @@ test('a stale review of the featured poll: A votes and is counted; B then presse
     chain.step('Tab A votes Botkiller: counted');
 
     await expect(reviewTwo).toHaveAttribute('open', '');
+    expect(await reviewTwoHides(), "Tab B's review stays open").toBe(0);
     await press(reviewTwo.locator('wa-button.efs-poll-send'));
     await expect(reviewTwo).toHaveCount(0);
     await expect(featuredPoll(other).locator('.efs-poll-outcome')).toContainText(
