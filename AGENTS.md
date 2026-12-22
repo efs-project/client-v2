@@ -25,7 +25,7 @@ The EFS SDK has no public release yet, so `vendor/` holds its packed tarballs (`
 | `pnpm build` | Builds `apps/web/dist` and runs every output check (see below) |
 | `pnpm build:repro` | Builds twice and fails unless every shipped byte matches |
 | `pnpm test:e2e` | Playwright against the **built** output, at `/` and under a deep prefix |
-| `pnpm test:e2e:live` | The write tests against a fresh `@efs/fixture` chain (needs `anvil` 1.8.3 on PATH, or `ANVIL_PATH`) |
+| `pnpm test:e2e:live` | The write tests against a fresh `@efs/fixture` chain (needs `anvil` 1.8.3 on PATH, or `ANVIL_PATH`); which specs run is a list, `tools/testing/e2e-suites.ts` |
 | `pnpm transcripts:record` | Re-records the write tests' transcripts from a live chain (never edit them by hand; see `docs/design/writes.md`), then runs `transcripts:check` |
 | `pnpm transcripts:check` | Fails if a re-recorded transcript lost a call its committed version made, or changed its wallet or mark sequence, without a `--removed` reason (`tools/transcripts/superset.ts`) |
 | `pnpm transcripts:smoke` | Record mode's own check, on a fixture chain (about 50 s; CI's e2e-live-chain runs it): a record run cut by the timeout and a page that never goes quiet write nothing, and an ordinary record writes both files (`tools/transcripts/record-smoke.ts`) |
