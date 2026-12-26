@@ -988,6 +988,22 @@ async function secondTab(page: Page, chain: Awaited<ReturnType<typeof testChain>
   return second;
 }
 
+/**
+ * Waits until exactly one of the tabs says a vote may be waiting. The other tab checks the place
+ * and the poll once more after its press, so on a slow machine it says so only after the page has
+ * been quiet for a second (Issue 278). A sentence that never comes, or two, fails here.
+ */
+async function oneTabTold(tabs: readonly Page[]): Promise<void> {
+  await expect
+    .poll(async () => {
+      const said = await Promise.all(
+        tabs.map((p) => lookPoll(p).locator('.efs-poll-claimed', { hasText: CLAIMED }).count()),
+      );
+      return said.filter((n) => n > 0).length;
+    }, 'one tab says a vote may be waiting')
+    .toBe(1);
+}
+
 test('two tabs pressing Send at once, before either wallet request is open: one request only', async ({
   page,
 }) => {
@@ -1023,6 +1039,8 @@ test('two tabs pressing Send at once, before either wallet request is open: one 
       press(reviewTwo.locator('wa-button.efs-poll-send')),
     ]);
     await held.reached;
+    // Still held: whatever either tab does late is seen by the checks below.
+    await oneTabTold([page, other]);
     await chain.idle(1000);
     expect(sends(chain)).toHaveLength(1);
     const outcomes = await Promise.all(
@@ -1743,6 +1761,8 @@ test('stress: two tabs pressing Send at once: one request, the winner stored, th
       press(reviewTwo.locator('wa-button.efs-poll-send')),
     ]);
     await held.reached;
+    // Still held: whatever either tab does late is seen by the checks below.
+    await oneTabTold([page, other]);
     await chain.idle(1000);
     expect(sends(chain)).toHaveLength(1);
     const puts = await Promise.all(
